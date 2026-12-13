@@ -566,6 +566,9 @@ const HTML = `<!DOCTYPE html>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20180%20180%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22y%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffe14d%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ffc400%22/%3E%3C/linearGradient%3E%3CclipPath%20id%3D%22r%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20rx%3D%2240%22/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path%3D%22url%28%23r%29%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20fill%3D%22%23f7f7f5%22/%3E%3Crect%20width%3D%22180%22%20height%3D%2258%22%20fill%3D%22url%28%23y%29%22/%3E%3Cline%20x1%3D%2210%22%20y1%3D%2250%22%20x2%3D%22170%22%20y2%3D%2250%22%20stroke%3D%22%23fff%22%20stroke-width%3D%223%22%20stroke-dasharray%3D%227%206%22%20stroke-linecap%3D%22round%22/%3E%3Cg%20stroke%3D%22%23b9b9be%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2222%22%20y1%3D%2288%22%20x2%3D%22158%22%20y2%3D%2288%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22118%22%20x2%3D%22158%22%20y2%3D%22118%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22148%22%20x2%3D%22158%22%20y2%3D%22148%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20180%20180%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22y%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffe14d%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ffc400%22/%3E%3C/linearGradient%3E%3CclipPath%20id%3D%22r%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20rx%3D%2240%22/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path%3D%22url%28%23r%29%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20fill%3D%22%23f7f7f5%22/%3E%3Crect%20width%3D%22180%22%20height%3D%2258%22%20fill%3D%22url%28%23y%29%22/%3E%3Cline%20x1%3D%2210%22%20y1%3D%2250%22%20x2%3D%22170%22%20y2%3D%2250%22%20stroke%3D%22%23fff%22%20stroke-width%3D%223%22%20stroke-dasharray%3D%227%206%22%20stroke-linecap%3D%22round%22/%3E%3Cg%20stroke%3D%22%23b9b9be%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2222%22%20y1%3D%2288%22%20x2%3D%22158%22%20y2%3D%2288%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22118%22%20x2%3D%22158%22%20y2%3D%22118%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22148%22%20x2%3D%22158%22%20y2%3D%22148%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
 <meta name="apple-mobile-web-app-title" content="备忘录">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github.min.css">
@@ -596,9 +599,9 @@ body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","M
 button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
 input,textarea,select{font:inherit; color:inherit}
 .hidden{display:none !important}
-#bg-layer{position:fixed; inset:-24px; background-size:cover; background-position:center;
+#bg-layer{position:fixed; inset:-60px; background-size:cover; background-position:center;
   z-index:0; pointer-events:none}
-#bg-overlay{position:fixed; inset:0; background:var(--page); opacity:0;
+#bg-overlay{position:fixed; inset:-60px; background:var(--page); opacity:0;
   z-index:0; pointer-events:none}
 #auth,#app{position:relative; z-index:1}
 
@@ -933,12 +936,12 @@ body.editing-folders .nb-item .nb-actions{display:flex}
 
 @media (max-width:1080px){ #main-grid{grid-template-columns:300px 1fr} }
 @media (max-width:820px){
-  #topbar{padding:8px 16px 2px;gap:10px;height:58px}
+  #topbar{padding:calc(8px + env(safe-area-inset-top)) 16px 2px;gap:10px;height:calc(58px + env(safe-area-inset-top))}
   .brand{display:none}
   #topbar .search-box{display:none}
   #top-new-note{display:none}
   .top-btn{height:42px;padding:0 20px;font-size:16px}
-  #main-grid{grid-template-columns:1fr;padding:4px 16px 96px;gap:0}
+  #main-grid{grid-template-columns:1fr;padding:4px 16px calc(96px + env(safe-area-inset-bottom));gap:0}
   #sidebar{padding:10px 0 0}
   .side-title{padding:6px 4px 18px}
   #notebook-list{border-radius:28px;padding:4px 0;flex:0 1 auto;max-height:100%}
@@ -961,7 +964,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   .auth-card{padding:32px 24px 24px}
   #mobile-bar{display:flex !important}
 }
-#mobile-bar{display:none;position:fixed;left:16px;right:16px;bottom:16px;z-index:6;gap:12px;
+#mobile-bar{display:none;position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:6;gap:12px;
   align-items:center}
 #mobile-bar .search-box{flex:1;height:54px}
 #mobile-compose{width:54px;height:54px;flex:none;border-radius:50%;background:var(--glass);
@@ -2034,11 +2037,21 @@ function applyBackground(s){
   var layer = $("bg-layer"), overlay = $("bg-overlay");
   if (src) {
     layer.style.backgroundImage = 'url("' + src.replace(/"/g, "%22") + '")';
+    document.documentElement.style.backgroundImage =
+      'url("' + src.replace(/"/g, "%22") + '")';
+    document.documentElement.style.backgroundSize = "cover";
+    document.documentElement.style.backgroundPosition = "center";
+    document.body.style.backgroundImage =
+      'url("' + src.replace(/"/g, "%22") + '")';
+    document.body.style.backgroundSize = "cover";
+    document.body.style.backgroundPosition = "center";
     layer.style.filter = s.blur > 0 ? "blur(" + s.blur + "px)" : "";
     overlay.style.opacity = String(s.opacity != null ? s.opacity : 0.55);
     document.body.classList.add("has-bg");
   } else {
     layer.style.backgroundImage = "";
+    document.documentElement.style.backgroundImage = "";
+    document.body.style.backgroundImage = "";
     layer.style.filter = "";
     overlay.style.opacity = "0";
     document.body.classList.remove("has-bg");
