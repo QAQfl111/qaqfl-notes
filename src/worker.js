@@ -372,9 +372,9 @@ async function findUserByName(env, name, passRecord) {
 async function sessionUser(env, request, passRecord) {
   const sess = await verifySession(env, getCookie(request, "session"), null);
   if (!sess) return null;
-  const me = await resolveUser(env, sess.userId, passRecord);
-  if (!me || !me.pass || sess.version !== (me.pass.version || 1)) return null;
-  return me;
+  if (sess.userId !== "owner") return null;
+  if (sess.version !== (passRecord.version || 1)) return null;
+  return userCtx("owner", "", passRecord);
 }
 
 async function handleFetch(request, env) {
@@ -408,15 +408,9 @@ async function handleFetch(request, env) {
 
     if (path === "/api/me" && request.method === "GET") {
       const me = passRecord ? await sessionUser(env, request, passRecord) : null;
-      let hasPasskey = false;
-      if (passRecord) {
-        const wa = await waLoad(env);
-        const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
-        hasPasskey = wa.credentials.length > 0 || (idxRaw && Object.keys(JSON.parse(idxRaw)).length > 0);
-      }
-      return json({ authenticated: !!me, needsSetup: !passRecord, hasPasskey,
-        username: me ? me.username : "", isOwner: me ? me.id === "owner" : false,
-        emailVerification: !!env.RESEND_API_KEY });
+      const wa = passRecord ? await waLoad(env) : { credentials: [] };
+      return json({ authenticated: !!me, needsSetup: !passRecord,
+        hasPasskey: wa.credentials.length > 0 });
     }
 
     if (path === "/api/setup" && request.method === "POST") {
@@ -448,12 +442,11 @@ async function handleFetch(request, env) {
       if (rl.locked) return err("尝试次数太多，请 5 分钟后再试", 429);
       const body = await readJson(request);
       if (!body) return err("请求格式不对");
-      const me = await findUserByName(env, body.username, passRecord);
-      const ok = me && me.pass
-        ? await verifyPassword(String(body.password || ""), me.pass) : false;
+      const me = userCtx("owner", "", passRecord);
+      const ok = await verifyPassword(String(body.password || ""), passRecord);
       if (!ok) {
         await rateLimitFail(env, rl.key, rl.count);
-        return err("用户名或密码不对", 401);
+        return err("密码不对", 401);
       }
       await rateLimitClear(env, rl.key);
       const token = await signSession(env, me.pass.version || 1, me.id);
@@ -463,115 +456,13 @@ async function handleFetch(request, env) {
     }
 
 
-    if (path === "/api/register/code" && request.method === "POST") {
-      if (!env.RESEND_API_KEY) return err("邮箱验证还没配置好", 503);
-      const body = await readJson(request);
-      if (!body) return err("请求格式不对");
-      const username = String(body.username || "").trim();
-      const email = String(body.email || "").trim().toLowerCase();
-      if (!validUsername(username)) return err("用户名 2-20 位，只能用字母、数字、下划线、横线或中文");
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err("邮箱格式不对");
-      const users = await loadUsers(env);
-      const ownerName = await env.NOTES.get(OWNER_NAME_KEY);
-      if (users.byName[username.toLowerCase()] ||
-          (ownerName && ownerName.toLowerCase() === username.toLowerCase()))
-        return err("这个用户名已经被注册了", 409);
-      if (users.byEmail && users.byEmail[email]) return err("这个邮箱已经注册过账号了", 409);
-      const ip = request.headers.get("CF-Connecting-IP") || "local";
-      const rlKey = "regcode:" + b64url(await sha256(ip + "|" + email));
-      const last = Number(await env.NOTES.get(rlKey)) || 0;
-      if (Date.now() - last < 60000) return err("验证码发得太频繁，1 分钟后再试", 429);
-      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000);
-      const codeHash = b64url(await sha256(code + "|" + username.toLowerCase()));
-      await env.NOTES.put("pending:reg:" + username.toLowerCase(),
-        JSON.stringify({ email, codeHash, exp: Date.now() + 600000, attempts: 0 }),
-        { expirationTtl: 600 });
-      await env.NOTES.put(rlKey, String(Date.now()), { expirationTtl: 86400 });
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: { "Content-Type": "application/json",
-          Authorization: "Bearer " + env.RESEND_API_KEY },
-        body: JSON.stringify({
-          from: env.MAIL_FROM || "备忘录 <noreply@qaqfl.xyz>",
-          to: [email],
-          subject: "备忘录注册验证码：" + code,
-          text: "你正在注册备忘录账号「" + username + "」。\n\n验证码：" + code +
-            "\n\n10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。",
-        }),
-      });
-      if (!res.ok) return err("验证码发送失败，请检查邮箱或稍后再试", 502);
-      return json({ ok: true });
-    }
-
-    if (path === "/api/register" && request.method === "POST") {
-      if (!passRecord) return err("网站还没有完成首次设置", 409);
-      if (!env.SESSION_SECRET) return err("服务器尚未完成配置", 500);
-      const body = await readJson(request);
-      if (!body) return err("请求格式不对");
-      const username = String(body.username || "").trim();
-      const password = String(body.password || "");
-      if (!validUsername(username)) return err("用户名 2-20 位，只能用字母、数字、下划线、横线或中文");
-      if (password.length < 8) return err("密码至少 8 位");
-      const ip = request.headers.get("CF-Connecting-IP") || "local";
-      const regKey = "reg:" + b64url(await sha256(ip));
-      const regCount = Number(await env.NOTES.get(regKey)) || 0;
-      if (regCount >= 10) return err("注册太频繁，请明天再试", 429);
-      const users = await loadUsers(env);
-      const lower = username.toLowerCase();
-      const ownerName = await env.NOTES.get(OWNER_NAME_KEY);
-      if (users.byName[lower] || (ownerName && ownerName.toLowerCase() === lower))
-        return err("这个用户名已经被注册了", 409);
-      if (Object.keys(users.byName).length >= MAX_USERS) return err("注册人数已满", 403);
-      let email = "";
-      if (env.RESEND_API_KEY) {
-        email = String(body.email || "").trim().toLowerCase();
-        const pendRaw = await env.NOTES.get("pending:reg:" + lower);
-        if (!pendRaw) return err("请先获取邮箱验证码");
-        const pend = JSON.parse(pendRaw);
-        if (pend.exp < Date.now()) return err("验证码过期了，请重新获取");
-        if (pend.email !== email) return err("邮箱和获取验证码时填的不一致");
-        if (pend.attempts >= 5) return err("验证码错误次数太多，请重新获取", 429);
-        const codeHash = b64url(await sha256(String(body.code || "") + "|" + lower));
-        if (!timingSafeEqual(codeHash, pend.codeHash)) {
-          pend.attempts++;
-          await env.NOTES.put("pending:reg:" + lower, JSON.stringify(pend),
-            { expirationTtl: 600 });
-          return err("验证码不对", 401);
-        }
-        await env.NOTES.delete("pending:reg:" + lower);
-        if (users.byEmail && users.byEmail[email]) return err("这个邮箱已经注册过账号了", 409);
-      }
-      const id = crypto.randomUUID();
-      const pass = await makePasswordRecord(password, 1);
-      await env.NOTES.put("user:" + id, JSON.stringify(
-        { username, email, pass, createdAt: Date.now() }));
-      users.byName[lower] = id;
-      if (email) { users.byEmail = users.byEmail || {}; users.byEmail[email] = id; }
-      await env.NOTES.put(USERS_KEY, JSON.stringify(users));
-      await env.NOTES.put(regKey, String(regCount + 1), { expirationTtl: 86400 });
-      const me = userCtx(id, username, pass);
-      const data = seedData();
-      await env.NOTES.put(me.dataKey, JSON.stringify(data));
-      const token = await signSession(env, 1, id);
-      return json({ ok: true, state: publicState(data), username, isOwner: false },
-        200, { "Set-Cookie": sessionCookie(token) });
-    }
-
 
     if (path === "/api/webauthn/login/options" && request.method === "POST") {
       if (!passRecord) return err("还没有设置密码", 409);
-      const body = await readJson(request);
-      let allow = [];
-      if (body && body.username) {
-        const me = await findUserByName(env, body.username, passRecord);
-        if (me) allow = (await waLoad(env, me.waKey)).credentials;
-      } else {
-        const wa = await waLoad(env);
-        const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
-        if (!wa.credentials.length && !(idxRaw && Object.keys(JSON.parse(idxRaw)).length))
-          return err("还没有添加通行密钥，先用密码登录后在设置里添加", 404);
-        allow = wa.credentials;
-      }
+      const wa = await waLoad(env);
+      if (!wa.credentials.length)
+        return err("还没有添加通行密钥，先用密码登录后在设置里添加", 404);
+      const allow = wa.credentials;
       const challenge = await waChallenge(env, "login");
       return json({ challenge, rpId: url.hostname, timeout: 120000,
         allowCredentials: allow.map(c => ({ type: "public-key", id: c.id })),
@@ -586,10 +477,7 @@ async function handleFetch(request, env) {
       const fail = async () => { await rateLimitFail(env, rl.key, rl.count); return err("通行密钥验证失败", 401); };
       const cd = waParseClientData(String(body.clientDataJSON || ""), "webauthn.get", url.origin);
       if (!cd || !(await waConsumeChallenge(env, cd.challenge, "login"))) return fail();
-      const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
-      const idx = idxRaw ? JSON.parse(idxRaw) : {};
-      const me = await resolveUser(env, idx[body.id] || "owner", passRecord);
-      if (!me) return fail();
+      const me = userCtx("owner", "", passRecord);
       const wa = await waLoad(env, me.waKey);
       const cred = wa.credentials.find(c => c.id === body.id);
       if (!cred) return fail();
@@ -624,18 +512,6 @@ async function handleFetch(request, env) {
     if (!passRecord) return err("还没有设置密码", 409);
     const me = await sessionUser(env, request, passRecord);
     if (!me) return err("请先登录", 401);
-
-    if (path === "/api/claim-username" && request.method === "POST") {
-      if (me.id !== "owner") return err("只有站长账号需要设置用户名", 403);
-      if (me.username) return err("用户名已经设置过了", 409);
-      const body = await readJson(request);
-      const username = String((body && body.username) || "").trim();
-      if (!validUsername(username)) return err("用户名 2-20 位，只能用字母、数字、下划线、横线或中文");
-      const users = await loadUsers(env);
-      if (users.byName[username.toLowerCase()]) return err("这个用户名已经被注册了", 409);
-      await env.NOTES.put(OWNER_NAME_KEY, username);
-      return json({ ok: true, username });
-    }
 
 
     if (path === "/api/webauthn/register/options" && request.method === "POST") {
@@ -709,13 +585,7 @@ async function handleFetch(request, env) {
       if (next.length < 8) return err("新密码至少 8 位");
       const version = (me.pass.version || 1) + 1;
       const record = await makePasswordRecord(next, version);
-      if (me.id === "owner") {
-        await env.NOTES.put(PASS_KEY, JSON.stringify(record));
-      } else {
-        const raw = await env.NOTES.get("user:" + me.id);
-        const rec = JSON.parse(raw); rec.pass = record;
-        await env.NOTES.put("user:" + me.id, JSON.stringify(rec));
-      }
+      await env.NOTES.put(PASS_KEY, JSON.stringify(record));
       const token = await signSession(env, version, me.id);
       return json({ ok: true }, 200, { "Set-Cookie": sessionCookie(token) });
     }
@@ -978,14 +848,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="setup-fields" class="hidden">
       <input id="setup-code" type="text" placeholder="设置码（首次设置时需要）" autocomplete="off">
     </div>
-    <input id="auth-username" type="text" placeholder="用户名" autocomplete="username">
-    <div id="register-email" class="hidden">
-      <input id="auth-email" type="email" placeholder="邮箱" autocomplete="email">
-      <div style="display:flex;gap:10px">
-        <input id="auth-code" type="text" inputmode="numeric" placeholder="邮箱验证码" autocomplete="one-time-code" style="flex:1">
-        <button id="auth-send-code" class="btn-ghost" style="height:48px;padding:0 18px;border-radius:14px;flex:none;font-weight:600">发送验证码</button>
-      </div>
-    </div>
     <input id="auth-password" type="password" placeholder="密码" autocomplete="current-password">
     <div id="setup-confirm" class="hidden">
       <input id="auth-password2" type="password" placeholder="再输入一次新密码" autocomplete="new-password">
@@ -993,7 +855,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <button id="auth-btn" class="btn-primary">解锁</button>
     <button id="auth-passkey" class="btn-ghost hidden" style="width:100%;height:48px;border-radius:999px;margin-top:12px;font-size:16px;font-weight:600">使用通行密钥解锁</button>
     <p id="auth-error" class="auth-error"></p>
-    <button id="auth-toggle" class="hidden" style="color:var(--accent-dark);font-size:15px;font-weight:600;padding:8px">没有账号？注册一个</button>
   </div>
 </div>
 
@@ -1097,9 +958,6 @@ var mode = window.innerWidth > 820 ? "split" : "edit";
 var dirty = false, saving = false, saveTimer = null, lastInputAt = 0;
 var needsSetup = false;
 var hasPasskey = false;
-var authMode = "login";
-var accountInfo = { username: "", isOwner: false };
-var emailVerification = false;
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
@@ -2096,12 +1954,8 @@ function openSettings(){
     '<button class="btn-ghost" id="set-cancel">取消</button>' +
     '<button class="btn-accent" id="set-save">保存</button></div>' +
     '<div class="settings-sep"></div>' +
-    '<label>账号' + (accountInfo.username ? '：' + esc(accountInfo.username) : accountInfo.isOwner ? '：站长（未设置用户名）' : '') + '</label>' +
-    (accountInfo.isOwner && !accountInfo.username ? '<div class="settings-row" style="margin-bottom:10px"><button class="btn-ghost" id="set-claim-name">设置我的用户名</button></div>' : '') +
-    '<div id="set-passkey-list"></div>' +
+    '<label>账号</label>' +
     '<div class="settings-row">' +
-    '<button class="btn-ghost" id="set-add-passkey">添加通行密钥</button></div>' +
-    '<div class="settings-row" style="margin-top:10px">' +
     '<button class="btn-ghost" id="set-change-pass">修改密码</button>' +
     '<button class="btn-ghost" id="set-logout">锁定 / 退出</button></div>';
   $("modal-back").classList.remove("hidden");
@@ -2243,17 +2097,6 @@ function openSettings(){
     applyGlass(appSettings.glass);
     openChangePassword();
   };
-  var claimBtn = $("set-claim-name");
-  if (claimBtn) claimBtn.onclick = function(){
-    showModal("设置用户名", "设置后，登录时填这个用户名 + 你的密码。用户名只能设置一次。", {
-      fields: [{ placeholder: "用户名（2-20 位）" }], okText: "设置",
-      onOk: function(values){
-        return api("/api/claim-username", { method: "POST", body: { username: values[0].trim() } })
-          .then(function(d){ accountInfo.username = d.username;
-            setTimeout(function(){ showModal("已设置", "你的用户名是 " + d.username + "，以后登录填它就行。"); }, 50); });
-      }
-    });
-  };
   $("set-add-passkey").onclick = addPasskey;
   refreshPasskeys();
   $("set-logout").onclick = function(){
@@ -2277,17 +2120,13 @@ function showAuth(){
   $("app").classList.add("hidden");
   $("auth").classList.remove("hidden");
   $("setup-fields").classList.toggle("hidden", !needsSetup);
-  $("setup-confirm").classList.toggle("hidden", !(needsSetup || authMode === "register"));
-  $("auth-username").classList.toggle("hidden", needsSetup);
-  $("auth-toggle").classList.toggle("hidden", needsSetup);
-  $("register-email").classList.toggle("hidden", !(authMode === "register" && emailVerification));
-  $("auth-toggle").textContent = authMode === "register" ? "已有账号？去登录" : "没有账号？注册一个";
+  $("setup-confirm").classList.toggle("hidden", !needsSetup);
   $("auth-title").textContent = needsSetup ? "设置访问密码" : "备忘录";
   $("auth-desc").textContent = needsSetup
     ? "第一次访问：输入设置码，并为这个备忘录设置一个访问密码（至少 8 位）。以后在任何设备打开，都用这个密码解锁。"
-    : authMode === "register" ? "注册一个属于你的账号，笔记只存在你的账号下" : "输入账号密码继续";
-  $("auth-btn").textContent = needsSetup ? "设置并进入" : authMode === "register" ? "注册并进入" : "解锁";
-  $("auth-passkey").classList.toggle("hidden", needsSetup || authMode === "register" || !hasPasskey || !window.PublicKeyCredential);
+    : "输入密码继续";
+  $("auth-btn").textContent = needsSetup ? "设置并进入" : "解锁";
+  $("auth-passkey").classList.toggle("hidden", needsSetup || !hasPasskey || !window.PublicKeyCredential);
   $("auth-password").placeholder = needsSetup ? "新密码（至少 8 位）" : "密码";
   setTimeout(function(){
     (needsSetup ? $("setup-code") : $("auth-password")).focus();
@@ -2304,26 +2143,12 @@ function submitAuth(){
     }
     req = api("/api/setup", { method: "POST",
       body: { setupCode: $("setup-code").value.trim(), password: password } });
-  } else if (authMode === "register") {
-    if (!$("auth-username").value.trim()) { $("auth-error").textContent = "请填用户名"; return; }
-    if (password.length < 8) { $("auth-error").textContent = "密码至少 8 位"; return; }
-    if (password !== $("auth-password2").value) {
-      $("auth-error").textContent = "两次输入的密码不一样"; return;
-    }
-    if (emailVerification && !$("auth-code").value.trim()) {
-      $("auth-error").textContent = "请填邮箱验证码"; return;
-    }
-    req = api("/api/register", { method: "POST",
-      body: { username: $("auth-username").value.trim(), password: password,
-        email: $("auth-email").value.trim(), code: $("auth-code").value.trim() } });
   } else {
-    req = api("/api/login", { method: "POST",
-      body: { username: $("auth-username").value.trim(), password: password } });
+    req = api("/api/login", { method: "POST", body: { password: password } });
   }
   $("auth-btn").disabled = true;
   req.then(function(data){
     $("auth-password").value = ""; $("auth-password2").value = "";
-    accountInfo = { username: data.username || "", isOwner: !!data.isOwner };
     enterApp(data.state);
   }).catch(function(e){
     $("auth-error").textContent = e.message;
@@ -2331,36 +2156,7 @@ function submitAuth(){
 }
 
 $("auth-btn").addEventListener("click", submitAuth);
-$("auth-send-code").addEventListener("click", function(){
-  var btn = $("auth-send-code");
-  $("auth-error").textContent = "";
-  if (!$("auth-username").value.trim()) { $("auth-error").textContent = "先填用户名"; return; }
-  if (!$("auth-email").value.trim()) { $("auth-error").textContent = "先填邮箱"; return; }
-  btn.disabled = true;
-  api("/api/register/code", { method: "POST", body: {
-    username: $("auth-username").value.trim(), email: $("auth-email").value.trim() } })
-  .then(function(){
-    $("auth-error").style.color = "var(--muted)";
-    $("auth-error").textContent = "验证码已发送到邮箱，10 分钟内有效";
-    var left = 60;
-    btn.textContent = left + "s 后重发";
-    var timer = setInterval(function(){
-      left--;
-      if (left <= 0) { clearInterval(timer); btn.disabled = false; btn.textContent = "发送验证码"; }
-      else btn.textContent = left + "s 后重发";
-    }, 1000);
-  }).catch(function(e){
-    $("auth-error").style.color = "";
-    $("auth-error").textContent = e.message;
-    btn.disabled = false;
-  });
-});
-$("auth-toggle").addEventListener("click", function(){
-  authMode = authMode === "register" ? "login" : "register";
-  $("auth-error").textContent = "";
-  showAuth();
-});
-["auth-username", "auth-password", "auth-password2", "setup-code"].forEach(function(id){
+["auth-password", "auth-password2", "setup-code"].forEach(function(id){
   $(id).addEventListener("keydown", function(e){ if (e.key === "Enter") submitAuth(); });
 });
 $("new-notebook-btn").addEventListener("click", newNotebook);
@@ -2547,7 +2343,7 @@ function bufToB64u(buf){
 }
 function passkeyLogin(){
   $("auth-error").textContent = "";
-  api("/api/webauthn/login/options", { method: "POST", body: { username: $("auth-username").value.trim() } }).then(function(opts){
+  api("/api/webauthn/login/options", { method: "POST", body: {} }).then(function(opts){
     return navigator.credentials.get({ publicKey: {
       challenge: b64uToBuf(opts.challenge), rpId: opts.rpId, timeout: opts.timeout,
       userVerification: opts.userVerification,
@@ -2561,7 +2357,7 @@ function passkeyLogin(){
       authenticatorData: bufToB64u(cred.response.authenticatorData),
       signature: bufToB64u(cred.response.signature)
     }});
-  }).then(function(data){ accountInfo = { username: data.username || "", isOwner: !!data.isOwner }; enterApp(data.state); })
+  }).then(function(data){ enterApp(data.state); })
   .catch(function(e){
     $("auth-error").textContent = e && e.name === "NotAllowedError"
       ? "已取消，或这台设备上没有可用的通行密钥" : (e.message || "通行密钥登录失败");
@@ -2622,8 +2418,6 @@ function addPasskey(){
 api("/api/me").then(function(me){
   needsSetup = me.needsSetup;
   hasPasskey = !!me.hasPasskey;
-  accountInfo = { username: me.username || "", isOwner: !!me.isOwner };
-  emailVerification = !!me.emailVerification;
   if (me.authenticated) {
     return api("/api/state").then(function(data){ enterApp(data.state); });
   }

@@ -279,76 +279,11 @@ check("home has topbar and settings UI",
 }
 
 
-// ---- Multi-user accounts ----
-{
-  const ownerCookie = cookie;
-  cookie = "";
-  let v = await call("POST", "/api/register", { username: "alice", password: "alice-pass-1" }, false);
-  check("register alice", v.status === 200 && v.data.username === "alice" && cookie.startsWith("session="));
-  const aliceCookie = cookie;
-  check("alice gets seed data", v.data.state.notes.length === 1);
-  v = await call("POST", "/api/notes", { notebookId: "default", title: "alice 的秘密", body: "hi" });
-  check("alice creates note", v.status === 200 || v.status === 201);
-  v = await call("GET", "/api/state");
-  check("alice sees own notes", v.data.state.notes.some(n => n.title === "alice 的秘密"));
-  cookie = ownerCookie;
-  v = await call("GET", "/api/state");
-  check("owner cannot see alice notes", !v.data.state.notes.some(n => n.title === "alice 的秘密"));
-  cookie = "";
-  v = await call("POST", "/api/register", { username: "Alice", password: "whatever-1" }, false);
-  check("duplicate username rejected", v.status === 409);
-  v = await call("POST", "/api/login", { username: "alice", password: "wrong-pass" }, false);
-  check("alice wrong password rejected", v.status === 401);
-  v = await call("POST", "/api/login", { username: "alice", password: "alice-pass-1" }, false);
-  check("alice login ok", v.status === 200 && v.data.username === "alice");
-  v = await call("POST", "/api/claim-username", { username: "alice2" });
-  check("non-owner cannot claim", v.status === 403);
-  cookie = ownerCookie;
-  v = await call("POST", "/api/claim-username", { username: "boss" });
-  check("owner claims username", v.status === 200 && v.data.username === "boss");
-  cookie = "";
-  v = await call("POST", "/api/login", { username: "boss", password: "newpassword456" }, false);
-  check("owner login by claimed name", v.status === 200 && v.data.isOwner === true);
-  cookie = aliceCookie;
-  v = await call("PUT", "/api/settings", { glass: 0.3 });
-  check("alice settings saved", v.status === 200 && v.data.settings.glass === 0.3);
-  cookie = ownerCookie;
-  v = await call("GET", "/api/settings");
-  check("owner settings isolated", v.data.settings.glass !== 0.3);
-}
 
 
-// ---- Email verification (stubbed Resend) ----
-{
-  env.RESEND_API_KEY = "test-key";
-  let sentCode = null;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async (url, opts) => {
-    if (String(url).includes("api.resend.com")) {
-      sentCode = JSON.parse(opts.body).subject.match(/(\d{6})/)[1];
-      return new Response("{}", { status: 200 });
-    }
-    return realFetch(url, opts);
-  };
-  cookie = "";
-  let v = await call("POST", "/api/register",
-    { username: "bob", password: "bob-pass-123" }, false);
-  check("register without code rejected", v.status === 400);
-  v = await call("POST", "/api/register/code",
-    { username: "bob", email: "bob@example.com" }, false);
-  check("verification code sent", v.status === 200 && !!sentCode);
-  v = await call("POST", "/api/register",
-    { username: "bob", password: "bob-pass-123", email: "bob@example.com", code: "000000" }, false);
-  check("wrong code rejected", v.status === 401);
-  v = await call("POST", "/api/register",
-    { username: "bob", password: "bob-pass-123", email: "bob@example.com", code: sentCode }, false);
-  check("register with email code ok", v.status === 200 && v.data.username === "bob");
-  v = await call("POST", "/api/register/code",
-    { username: "bobby", email: "bob@example.com" }, false);
-  check("duplicate email rejected", v.status === 409);
-  globalThis.fetch = realFetch;
-  delete env.RESEND_API_KEY;
-}
+
+r = await call("POST", "/api/register", { username: "x", password: "password123" }, false);
+check("registration removed", r.status === 401 || r.status === 404);
 
 // logout
 r = await call("POST", "/api/logout", {});
