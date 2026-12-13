@@ -173,6 +173,43 @@ check("old password no longer works", r.status === 401);
 r = await call("POST", "/api/login", { password: "newpassword456" }, false);
 check("new password works", r.status === 200);
 
+// settings + custom background (session cookie from new-password login)
+r = await call("GET", "/api/settings");
+check("settings default empty background",
+  r.status === 200 && r.data.settings.backgroundUrl === "" && !r.data.settings.hasUpload);
+r = await call("PUT", "/api/settings",
+  { backgroundUrl: "javascript:alert(1)", opacity: 0.5, blur: 4 });
+check("non-http background url rejected", r.status === 400);
+r = await call("PUT", "/api/settings",
+  { backgroundUrl: "https://example.com/bg.jpg", opacity: 2, blur: 99 });
+check("background url saved, opacity/blur clamped",
+  r.status === 200 && r.data.settings.backgroundUrl === "https://example.com/bg.jpg" &&
+  r.data.settings.opacity === 0.9 && r.data.settings.blur === 20);
+const png1px = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+r = await call("PUT", "/api/settings", { imageDataUrl: png1px, opacity: 0.4, blur: 6 });
+check("background upload saved",
+  r.status === 200 && r.data.settings.hasUpload === true &&
+  r.data.settings.backgroundUrl === "");
+{
+  const res = await worker.fetch(new Request("https://note.example/api/background-image", {
+    headers: { Cookie: cookie },
+  }), env);
+  check("background image served with auth",
+    res.status === 200 && res.headers.get("Content-Type") === "image/png");
+  const anon = await worker.fetch(
+    new Request("https://note.example/api/background-image"), env);
+  check("background image blocked without auth", anon.status === 401);
+}
+r = await call("PUT", "/api/settings", { backgroundUrl: "", clearImage: true });
+check("background cleared",
+  r.status === 200 && !r.data.settings.hasUpload && r.data.settings.backgroundUrl === "");
+r = await call("GET", "/api/background-image");
+check("cleared background image 404", r.status === 404);
+check("home has topbar and settings UI",
+  home.text.includes('id="topbar"') && home.text.includes("openSettings") &&
+  home.text.includes('id="bg-layer"') && home.text.includes("文件夹") &&
+  home.text.includes('id="mobile-bar"'));
+
 // logout
 r = await call("POST", "/api/logout", {});
 check("logout ok", r.status === 200);
