@@ -178,8 +178,35 @@ function seedData() {
           "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
           "$$",
           "",
-          "```js",
-          "console.log('hello, notes');",
+          "## 洛谷扩展语法",
+          "",
+          "::::info[折叠框示例]{open}",
+          "",
+          "折叠框支持 info / success / warning / error，标题里也能写公式 $\\sum_{i=1}^n i$。",
+          "",
+          "::::",
+          "",
+          ":::align{center}",
+          "",
+          "居中排版",
+          "",
+          ":::",
+          "",
+          ":::epigraph[——佚名]",
+          "",
+          "引言示例。",
+          "",
+          ":::",
+          "",
+          "| 测试点 | $n \\le$ | 特殊性质 |",
+          "| :-: | :-: | :-: |",
+          "| $1, 2$ | $6$ | C |",
+          "| $3 \\sim 5$ | $10^3$ | ^ |",
+          "",
+          "```cpp line-numbers lines=2-3",
+          "#include <bits/stdc++.h>",
+          "using namespace std;",
+          "int main() { cout << \"hello\"; }",
           "```",
         ].join("\n"),
         pinned: true,
@@ -251,7 +278,8 @@ async function handleFetch(request, env) {
             "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; " +
             "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; " +
             "font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: https:; " +
-            "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+            "connect-src 'self'; frame-src https://player.bilibili.com; " +
+            "frame-ancestors 'none'; base-uri 'self'",
         },
       });
     }
@@ -457,6 +485,8 @@ const HTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>备忘录</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github.min.css">
+<link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark-dimmed.min.css">
 <style>
 :root{
   --accent:#c99300; --accent-soft:rgba(255,204,0,.18);
@@ -604,6 +634,29 @@ input,textarea,select{font:inherit; color:inherit}
 .btn-danger{background:var(--danger);color:#fff}
 .modal .auth-error{margin:0 0 10px}
 
+
+#preview .align-center{text-align:center}
+#preview .align-right{text-align:right}
+#preview .epigraph{font-style:italic}
+#preview .epigraph-author{text-align:right;font-style:normal;color:var(--muted);margin-top:.4em}
+#preview details.fold{border:1px solid var(--border);border-left:4px solid #2f6fed;
+  border-radius:10px;padding:10px 14px;margin:.8em 0;background:rgba(47,111,237,.07)}
+#preview details.fold-success{border-left-color:#1a9e54;background:rgba(26,158,84,.08)}
+#preview details.fold-warning{border-left-color:#e6a100;background:rgba(255,204,0,.12)}
+#preview details.fold-error{border-left-color:#d70015;background:rgba(215,0,21,.07)}
+#preview details.fold summary{cursor:pointer;font-weight:600}
+#preview .fold-body{margin-top:.5em}
+#preview table.cute-table{margin:.8em auto}
+#preview table.cute-table th,#preview table.cute-table td{text-align:center}
+#preview table.cute-table thead th{background:var(--hover)}
+#preview pre.code-block{padding:12px 16px}
+#preview pre code.hljs{background:transparent;padding:0}
+#preview .cl{display:block;min-height:1.35em;border-radius:4px}
+#preview .cl-hl{background:rgba(255,204,0,.22)}
+#preview .ln{display:inline-block;width:2.4em;margin-right:1em;text-align:right;
+  color:var(--muted);user-select:none}
+#preview .bili-wrap{aspect-ratio:16/9;margin:.8em 0}
+#preview .bili-wrap iframe{width:100%;height:100%;border:0;border-radius:12px}
 @media (max-width:1020px){ #app{grid-template-columns:210px 280px 1fr} }
 @media (max-width:820px){
   #app{grid-template-columns:1fr}
@@ -680,6 +733,8 @@ input,textarea,select{font:inherit; color:inherit}
       <button class="tool-btn fmt" data-fmt="code" title="代码">&lt;/&gt;</button>
       <button class="tool-btn fmt" data-fmt="math" title="公式">∑</button>
       <button class="tool-btn fmt" data-fmt="table" title="表格">▦</button>
+      <button class="tool-btn fmt" data-fmt="fold" title="折叠框（洛谷）">折叠</button>
+      <button class="tool-btn fmt" data-fmt="align" title="居中排版（洛谷）">居中</button>
       <span class="spacer"></span>
       <span id="save-status"></span>
       <button class="tool-btn mode-btn" data-mode="edit">编辑</button>
@@ -717,6 +772,7 @@ input,textarea,select{font:inherit; color:inherit}
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/highlight.min.js"></script>
 <script>
 "use strict";
 var state = { rev: 0, notebooks: [], notes: [] };
@@ -917,26 +973,198 @@ function renderSidebarMoveOnly(){
 }
 function renderAll(){ renderSidebar(); renderList(); renderEditor(); }
 
+// === Luogu render start ===
+var markedReady = false;
+function setupMarked(){
+  if (markedReady || !window.marked) return;
+  markedReady = true;
+  marked.setOptions({ breaks: false, gfm: true });
+  var renderer = new marked.Renderer();
+  // Luogu does not parse raw HTML.
+  renderer.html = function(htmlText){ return esc(htmlText); };
+  renderer.code = function(code, infostring){
+    var info = (infostring || "").trim().split(/\\s+/).filter(Boolean);
+    var lang = "", lineNumbers = false, hlStart = -1, hlEnd = -1;
+    info.forEach(function(tok){
+      if (tok === "line-numbers") lineNumbers = true;
+      else if (tok.indexOf("lines=") === 0) {
+        var range = tok.slice(6).split("-");
+        hlStart = parseInt(range[0], 10);
+        hlEnd = range.length > 1 ? parseInt(range[1], 10) : hlStart;
+      } else if (!lang) lang = tok;
+    });
+    lang = (lang || "cpp").toLowerCase();
+    var aliases = { "c++": "cpp", "py": "python", "js": "javascript",
+      "ts": "typescript", "sh": "bash", "shell": "bash" };
+    if (aliases[lang]) lang = aliases[lang];
+    function highlight(text){
+      if (window.hljs && hljs.getLanguage(lang)) {
+        try { return hljs.highlight(text, { language: lang }).value; }
+        catch (e) { /* fall through */ }
+      }
+      return esc(text);
+    }
+    var body;
+    if (lineNumbers || hlStart > 0) {
+      var lines = code.replace(/\\n$/, "").split("\\n");
+      body = lines.map(function(line, i){
+        var n = i + 1;
+        var cls = "cl" + (n >= hlStart && n <= hlEnd ? " cl-hl" : "");
+        var gutter = lineNumbers ? '<span class="ln">' + n + "</span>" : "";
+        return '<span class="' + cls + '">' + gutter +
+          (line ? highlight(line) : " ") + "</span>";
+      }).join("");
+    } else {
+      body = highlight(code.replace(/\\n$/, ""));
+    }
+    return '<pre class="code-block"><code class="hljs language-' + esc(lang) +
+      '">' + body + "</code></pre>\\n";
+  };
+  marked.use({ renderer: renderer });
+}
+function restoreCode(text, codes){
+  return text.replace(/@@CODE(\\d+)@@/g, function(m, i){
+    return codes[Number(i)] != null ? codes[Number(i)] : m;
+  });
+}
+function markedChunk(text, codes){
+  text = restoreCode(text, codes);
+  if (!text.trim()) return "";
+  setupMarked();
+  if (window.marked) return marked.parse(text);
+  return "<p>" + esc(text).replace(/\\n/g, "<br>") + "</p>";
+}
+function renderBlocks(src, codes){
+  var lines = src.split("\\n");
+  var out = [], buffer = [];
+  function flush(){
+    if (buffer.length) {
+      out.push(markedChunk(buffer.join("\\n"), codes));
+      buffer = [];
+    }
+  }
+  var openRe = /^(:{3,})(align|epigraph|info|success|warning|error)(?:\\[([\\s\\S]*)\\])?(?:\\{([^}]*)\\})?[ \\t]*$/;
+  var i = 0;
+  while (i < lines.length) {
+    var line = lines[i];
+    if (/^::cute-table\\{tuack\\}[ \\t]*$/.test(line)) {
+      flush();
+      out.push("<p>@@CUTETABLE@@</p>");
+      i++;
+      continue;
+    }
+    var m = line.match(openRe);
+    if (!m) { buffer.push(line); i++; continue; }
+    flush();
+    var colons = m[1].length, type = m[2], title = m[3] || "", param = m[4] || "";
+    var inner = [], depth = 1;
+    i++;
+    while (i < lines.length) {
+      var l = lines[i];
+      var closeMatch = l.match(/^(:{3,})[ \\t]*$/);
+      if (closeMatch && closeMatch[1].length === colons) { depth--; i++; break; }
+      inner.push(l);
+      i++;
+    }
+    var innerHtml = renderBlocks(inner.join("\\n"), codes);
+    setupMarked();
+    var titleHtml = title && window.marked
+      ? marked.parseInline(restoreCode(title, codes)) : esc(title);
+    if (type === "align") {
+      var align = param === "right" || title === "right" ? "right" : "center";
+      out.push('<div class="align-' + align + '">' + innerHtml + "</div>");
+    } else if (type === "epigraph") {
+      out.push('<blockquote class="epigraph">' + innerHtml +
+        (titleHtml ? '<footer class="epigraph-author">' + titleHtml + "</footer>" : "") +
+        "</blockquote>");
+    } else {
+      var defaults = { info: "提示", success: "成功", warning: "警告", error: "错误" };
+      var open = /(^|\\s)open(\\s|$)/.test(param) ? " open" : "";
+      out.push('<details class="fold fold-' + type + '"' + open + "><summary>" +
+        (titleHtml || defaults[type]) + "</summary>" +
+        '<div class="fold-body">' + innerHtml + "</div></details>");
+    }
+  }
+  flush();
+  return out.join("\\n");
+}
+function postProcessPreview(){
+  var preview = $("preview");
+  preview.querySelectorAll("table").forEach(function(table){
+    var rows = Array.prototype.slice.call(table.rows);
+    var grid = rows.map(function(r){ return Array.prototype.slice.call(r.cells); });
+    var owner = grid.map(function(r){ return r.slice(); });
+    for (var r = grid.length - 1; r >= 0; r--) {
+      for (var c = grid[r].length - 1; c >= 0; c--) {
+        var cell = grid[r][c];
+        var text = cell.textContent.trim();
+        if (text === "^" && r > 0 && owner[r - 1][c]) {
+          var above = owner[r - 1][c];
+          above.rowSpan = (above.rowSpan || 1) + 1;
+          owner[r][c] = above;
+          cell.remove();
+        } else if (text === "<" && c > 0 && owner[r][c - 1]) {
+          var left = owner[r][c - 1];
+          left.colSpan = (left.colSpan || 1) + 1;
+          owner[r][c] = left;
+          cell.remove();
+        }
+      }
+    }
+  });
+  preview.querySelectorAll("img").forEach(function(img){
+    var src = img.getAttribute("src") || "";
+    var bv = src.match(/bilibili\\.com\\/video\\/(BV[0-9A-Za-z]+)/);
+    var av = src.match(/bilibili\\.com\\/video\\/av(\\d+)/);
+    if (!bv && !av) return;
+    var wrap = document.createElement("div");
+    wrap.className = "bili-wrap";
+    var frame = document.createElement("iframe");
+    frame.src = "https://player.bilibili.com/player.html?" +
+      (bv ? "bvid=" + bv[1] : "aid=" + av[1]) + "&autoplay=0";
+    frame.setAttribute("allowfullscreen", "true");
+    frame.setAttribute("scrolling", "no");
+    frame.setAttribute("frameborder", "0");
+    wrap.appendChild(frame);
+    img.replaceWith(wrap);
+  });
+  preview.querySelectorAll("a").forEach(function(a){
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer");
+  });
+}
+// === Luogu render end ===
+
 function renderPreview(){
   var src = $("note-body").value || "";
-  var maths = [];
-  function stash(tex, display){
+  var maths = [], codes = [];
+  function stashMath(tex, display){
     maths.push({ tex: tex, display: display });
     return "@@MATH" + (maths.length - 1) + "@@";
   }
-  src = src.replace(/\\$\\$([\\s\\S]+?)\\$\\$/g, function(m, tex){ return "\\n\\n" + stash(tex, true) + "\\n\\n"; });
-  src = src.replace(/\\\\\\[([\\s\\S]+?)\\\\\\]/g, function(m, tex){ return "\\n\\n" + stash(tex, true) + "\\n\\n"; });
-  src = src.replace(/\\\\\\((.+?)\\\\\\)/g, function(m, tex){ return stash(tex, false); });
-  src = src.replace(/\\$([^\\s$][^$\\n]*?[^\\s$]|[^\\s$])\\$/g, function(m, tex){ return stash(tex, false); });
-  var html;
-  if (window.marked) {
-    marked.setOptions({ breaks: true, gfm: true });
-    html = marked.parse(src);
-  } else {
-    html = "<p>" + esc(src).replace(/\\n/g, "<br>") + "</p>";
+  function stashCode(raw){
+    codes.push(raw);
+    return "@@CODE" + (codes.length - 1) + "@@";
   }
+  // Protect code first so $...$ and ::: inside code stay literal (Luogu rules).
+  src = src.replace(/^(\x60{3,}|~{3,})[^\\n]*\\n[\\s\\S]*?^\\1[ \\t]*$/gm,
+    function(m){ return stashCode(m); });
+  src = src.replace(/(\x60+)([^\x60\\n]+?)\\1/g,
+    function(m){ return stashCode(m); });
+  src = src.replace(/\\$\\$([\\s\\S]+?)\\$\\$/g,
+    function(m, tex){ return "\\n\\n" + stashMath(tex, true) + "\\n\\n"; });
+  src = src.replace(/\\\\\\[([\\s\\S]+?)\\\\\\]/g,
+    function(m, tex){ return "\\n\\n" + stashMath(tex, true) + "\\n\\n"; });
+  src = src.replace(/\\\\\\((.+?)\\\\\\)/g,
+    function(m, tex){ return stashMath(tex, false); });
+  src = src.replace(/\\$([^\\s$][^$\\n]*?[^\\s$]|[^\\s$])\\$/g,
+    function(m, tex){ return stashMath(tex, false); });
+  var html = renderBlocks(src, codes);
   if (window.DOMPurify) html = DOMPurify.sanitize(html);
-  html = html.replace(/<li><input([^>]*type="checkbox"[^>]*)>/g, '<li class="task"><input$1 disabled>');
+  html = html.replace(/<li><input([^>]*type="checkbox"[^>]*)>/g,
+    '<li class="task"><input$1 disabled>');
+  html = html.replace(/<p>@@CUTETABLE@@<\\/p>\\s*<table/g,
+    '<table class="cute-table"');
   html = html.replace(/@@MATH(\\d+)@@/g, function(m, i){
     var item = maths[Number(i)];
     if (!item) return m;
@@ -945,16 +1173,15 @@ function renderPreview(){
         var rendered = katex.renderToString(item.tex, {
           displayMode: item.display, throwOnError: false, strict: false
         });
-        return item.display ? '<div class="math-display">' + rendered + "</div>" : rendered;
+        return item.display
+          ? '<div class="math-display">' + rendered + "</div>" : rendered;
       } catch (e) { /* fall through */ }
     }
     return "<code>" + esc(item.tex) + "</code>";
   });
   $("preview").innerHTML = html ||
     '<p style="color:var(--muted)">预览会显示在这里。写点 Markdown 或公式试试：$E=mc^2$</p>';
-  $("preview").querySelectorAll("a").forEach(function(a){
-    a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
-  });
+  postProcessPreview();
 }
 
 function markDirty(){
@@ -1124,6 +1351,8 @@ function insertFormat(kind){
     before = "\\n| 列一 | 列二 |\\n| --- | --- |\\n| ";
     text = sel || "内容"; after = " | 内容 |\\n";
   }
+  else if (kind === "fold") { before = "\\n::::info[标题]\\n"; text = sel || "折叠内容"; after = "\\n::::\\n"; }
+  else if (kind === "align") { before = "\\n:::align{center}\\n"; text = sel || "居中内容"; after = "\\n:::\\n"; }
   ta.value = ta.value.slice(0, start) + before + text + after + ta.value.slice(end);
   cursor = start + before.length + text.length;
   ta.focus(); ta.setSelectionRange(cursor, cursor);
