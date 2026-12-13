@@ -208,7 +208,8 @@ check("cleared background image 404", r.status === 404);
 check("home has topbar and settings UI",
   home.text.includes('id="topbar"') && home.text.includes("openSettings") &&
   home.text.includes('id="bg-layer"') && home.text.includes("文件夹") &&
-  home.text.includes('id="mobile-bar"'));
+  home.text.includes('id="mobile-bar"') &&
+  home.text.includes("从相册选择图片上传"));
 
 // logout
 r = await call("POST", "/api/logout", {});
