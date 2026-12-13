@@ -831,7 +831,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
 
 /* editor */
 #editor-pane{position:relative}
-#toolbar{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;z-index:5;
+#toolbar{position:absolute;left:50%;transform:translateX(-50%);top:14px;z-index:5;
   display:flex;align-items:center;gap:2px;padding:6px 10px;max-width:calc(100% - 24px);
   overflow-x:auto;scrollbar-width:none;background:var(--glass);backdrop-filter:blur(20px);
   border:1px solid var(--glass-border);border-radius:999px;box-shadow:0 10px 32px rgba(0,0,0,.14)}
@@ -848,7 +848,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   display:flex;gap:10px;align-items:center}
 #sync-banner button{color:var(--accent-dark);font-weight:700}
 #editor-scroll{flex:1;overflow-y:auto;min-height:0}
-#editor-inner{max-width:860px;margin:0 auto;padding:34px 44px 110px}
+#editor-inner{max-width:860px;margin:0 auto;padding:96px 44px 48px}
 #note-title{width:100%;border:0;outline:none;background:none;font-size:28px;
   font-weight:800;padding:0;caret-color:var(--accent)}
 #note-date{color:var(--muted);font-size:13px;margin:10px 0 20px;text-align:center}
@@ -958,7 +958,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   #back-btn{display:inline-flex;font-size:20px;font-weight:700}
   #back-folders{display:inline-block;color:var(--accent-dark);font-size:16px;padding:0 0 10px}
   @media (prefers-color-scheme:dark){ #back-folders{color:var(--accent)} }
-  #editor-inner{padding:24px 22px 110px}
+  #editor-inner{padding:92px 22px 48px}
   #edit-area.split{grid-template-columns:1fr}
   #note-body{min-height:46dvh}
   .auth-card{padding:32px 24px 24px}
