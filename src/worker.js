@@ -401,7 +401,7 @@ async function handleFetch(request, env) {
       }
       if (body.opacity !== undefined) {
         const v = Number(body.opacity);
-        settings.opacity = isFinite(v) ? Math.min(0.9, Math.max(0, v)) : 0.55;
+        settings.opacity = isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.55;
       }
       if (body.blur !== undefined) {
         const v = Number(body.blur);
@@ -409,7 +409,7 @@ async function handleFetch(request, env) {
       }
       if (body.glass !== undefined) {
         const v = Number(body.glass);
-        settings.glass = isFinite(v) ? Math.min(0.95, Math.max(0.1, v)) : 0.55;
+        settings.glass = isFinite(v) ? Math.min(1, Math.max(0.01, v)) : 0.55;
       }
       settings.updatedAt = Date.now();
       await env.NOTES.put(SETTINGS_KEY, JSON.stringify(settings));
@@ -2116,11 +2116,11 @@ function openSettings(){
     '<input id="set-bg-url" type="url" placeholder="https://example.com/bg.jpg" value="' +
       esc(appSettings.backgroundUrl || "") + '">' +
     '<label>遮罩强度 <span id="set-opacity-val"></span></label>' +
-    '<input id="set-bg-opacity" type="range" min="0" max="0.9" step="0.01">' +
+    '<input id="set-bg-opacity" type="range" min="0" max="1" step="0.01">' +
     '<label>背景模糊 <span id="set-blur-val"></span></label>' +
     '<input id="set-bg-blur" type="range" min="0" max="20" step="0.5">' +
     '<label>液态玻璃浓度 <span id="set-glass-val"></span>（越低越透明）</label>' +
-    '<input id="set-glass" type="range" min="0.1" max="0.95" step="0.01">' +
+    '<input id="set-glass" type="range" min="0.01" max="1" step="0.01">' +
     '<p class="auth-error" id="modal-error"></p>' +
     '<div class="modal-btns">' +
     '<button class="btn-ghost" id="set-bg-clear">清除背景</button>' +
