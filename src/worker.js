@@ -2207,7 +2207,7 @@ function showAuth(){
   $("app").classList.add("hidden");
   $("auth").classList.remove("hidden");
   $("setup-fields").classList.toggle("hidden", !needsSetup);
-  $("setup-confirm").classList.toggle("hidden", !needsSetup || authMode !== "register");
+  $("setup-confirm").classList.toggle("hidden", !(needsSetup || authMode === "register"));
   $("auth-username").classList.toggle("hidden", needsSetup);
   $("auth-toggle").classList.toggle("hidden", needsSetup);
   $("auth-toggle").textContent = authMode === "register" ? "已有账号？去登录" : "没有账号？注册一个";
