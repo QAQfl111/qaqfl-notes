@@ -1,0 +1,17 @@
+name = "qaqfl-notes"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+# Custom domain (created automatically on deploy; zone must be on Cloudflare)
+routes = [
+  { pattern = "note.qaqfl.xyz", custom_domain = true }
+]
+
+# Notes storage (KV namespace "qaqfl-notes")
+[[kv_namespaces]]
+binding = "NOTES"
+id = "7908083d8e5d4e9680c6b78d592f5b3d"
+
+# Secrets are NOT stored here. Set them once:
+#   npx wrangler secret put SESSION_SECRET   (any long random string)
+#   npx wrangler secret put SETUP_CODE       (one-time code for first password setup)
