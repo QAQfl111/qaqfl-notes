@@ -898,6 +898,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #chat-head .tool-btn{background:rgba(255,255,255,.85);color:#1c1c1e;border:1px solid rgba(0,0,0,.06);border-radius:999px;padding:6px 12px;font-size:13px}
 #chat-model{color:#1c1c1e}
 @media (prefers-color-scheme:dark){#chat-panel{color:#f2f2f7}#chat-head{background:rgba(255,255,255,.06);border-bottom-color:rgba(255,255,255,.1)}#chat-head b{color:#f2f2f7}#chat-head .tool-btn{background:rgba(255,255,255,.14);color:#f2f2f7}#chat-model{color:#f2f2f7}}
+
+#chat-head{cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}
+#chat-resize{position:absolute;left:0;top:0;width:34px;height:34px;cursor:nwse-resize;touch-action:none;z-index:2;border-top-left-radius:26px}
+#chat-resize::after{content:"";position:absolute;left:9px;top:9px;width:12px;height:12px;border-left:2.5px solid rgba(0,0,0,.28);border-top:2.5px solid rgba(0,0,0,.28);border-top-left-radius:8px}
+@media (prefers-color-scheme:dark){#chat-resize::after{border-color:rgba(255,255,255,.4)}}
 </style>
 </head>
 <body data-pane="list">
@@ -987,6 +992,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     </div>
     <button id="chat-fab" class="hidden" title="AI 聊天">✦</button>
     <div id="chat-panel" class="hidden">
+      <div id="chat-resize" title="拖动缩放"></div>
       <div id="chat-head">
         <b>DeepSeek</b>
         <select id="chat-model">
@@ -2583,6 +2589,62 @@ function chatSend(){
   .catch(function(e){ bubble.innerHTML = renderMarkdownText("⚠️ " + (e.message || "请求失败")); })
   .then(function(){ chatBusy = false; $("chat-send").disabled = false; });
 }
+
+// drag + resize chat panel, remember rect
+(function(){
+  var panel = $("chat-panel"), head = $("chat-head"), grip = $("chat-resize");
+  function saveRect(){
+    var r = panel.getBoundingClientRect();
+    try { localStorage.setItem("qaqfl-chat-rect", JSON.stringify(
+      { left: r.left, top: r.top, width: r.width, height: r.height })); } catch (e) {}
+  }
+  function restoreRect(){
+    try {
+      var saved = JSON.parse(localStorage.getItem("qaqfl-chat-rect") || "null");
+      if (!saved) return;
+      var w = Math.min(Math.max(saved.width, 300), window.innerWidth - 16);
+      var h = Math.min(Math.max(saved.height, 360), window.innerHeight - 16);
+      panel.style.width = w + "px"; panel.style.height = h + "px";
+      panel.style.left = Math.min(Math.max(saved.left, 8), window.innerWidth - w - 8) + "px";
+      panel.style.top = Math.min(Math.max(saved.top, 8), window.innerHeight - h - 8) + "px";
+      panel.style.right = "auto"; panel.style.bottom = "auto";
+    } catch (e) {}
+  }
+  $("chat-fab").addEventListener("click", restoreRect);
+  function dragify(el, mode){
+    el.addEventListener("pointerdown", function(e){
+      if (mode === "move" && e.target.closest("button,select")) return;
+      e.preventDefault();
+      var r = panel.getBoundingClientRect();
+      panel.style.left = r.left + "px"; panel.style.top = r.top + "px";
+      panel.style.width = r.width + "px"; panel.style.height = r.height + "px";
+      panel.style.right = "auto"; panel.style.bottom = "auto";
+      var sx = e.clientX, sy = e.clientY;
+      function onMove(ev){
+        var dx = ev.clientX - sx, dy = ev.clientY - sy;
+        if (mode === "move") {
+          panel.style.left = Math.min(Math.max(r.left + dx, 4), window.innerWidth - r.width - 4) + "px";
+          panel.style.top = Math.min(Math.max(r.top + dy, 4), window.innerHeight - 60) + "px";
+        } else {
+          var w = Math.min(Math.max(r.width - dx, 300), window.innerWidth - 16);
+          var h = Math.min(Math.max(r.height - dy, 360), window.innerHeight - 16);
+          panel.style.width = w + "px"; panel.style.height = h + "px";
+          panel.style.left = (r.left + r.width - w) + "px";
+          panel.style.top = (r.top + r.height - h) + "px";
+        }
+      }
+      function onUp(){
+        document.removeEventListener("pointermove", onMove);
+        document.removeEventListener("pointerup", onUp);
+        saveRect();
+      }
+      document.addEventListener("pointermove", onMove);
+      document.addEventListener("pointerup", onUp);
+    });
+  }
+  dragify(head, "move");
+  dragify(grip, "resize");
+})();
 
 api("/api/me").then(function(me){
   needsSetup = me.needsSetup;
