@@ -633,7 +633,7 @@ body.has-bg .auth-card{background:var(--card-alpha); backdrop-filter:blur(18px)}
   background:var(--glass); backdrop-filter:blur(16px); border:1px solid var(--glass-border);
   box-shadow:0 4px 16px rgba(0,0,0,.06)}
 .top-btn:active{transform:scale(.96)}
-.top-btn.primary{background:var(--accent); color:#fff; font-weight:600; border:0}
+.top-btn.primary{background:linear-gradient(180deg,#f5b301,#e8a200); color:#fff; font-weight:700; border:0; padding:0 22px}
 .search-box{display:flex;align-items:center;gap:7px;background:var(--glass);
   backdrop-filter:blur(16px); border:1px solid var(--glass-border);
   box-shadow:0 4px 16px rgba(0,0,0,.06); border-radius:999px;padding:0 16px;height:44px;color:var(--muted)}
@@ -1057,7 +1057,7 @@ button:active{transform:scale(.9)}
     <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="30" height="30"><defs><linearGradient id="y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="1" stop-color="#ffc400"/></linearGradient><clipPath id="r"><rect width="180" height="180" rx="40"/></clipPath></defs><g clip-path="url(#r)"><rect width="180" height="180" fill="#f7f7f5"/><rect width="180" height="58" fill="url(#y)"/><line x1="10" y1="50" x2="170" y2="50" stroke="#fff" stroke-width="3" stroke-dasharray="7 6" stroke-linecap="round"/><g stroke="#b9b9be" stroke-width="2.4" stroke-linecap="round"><line x1="22" y1="88" x2="158" y2="88"/><line x1="22" y1="118" x2="158" y2="118"/><line x1="22" y1="148" x2="158" y2="148"/></g></g></svg>备忘录<span class="brand-sub">note.qaqfl.xyz</span></div>
     <div class="search-box"><span style="display:flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input id="search" type="search" placeholder="搜索备忘录"></div>
     <span class="top-spacer"></span>
-    <button id="top-new-note" class="top-btn primary"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>新建</button>
+    <button id="top-new-note" class="top-btn primary">新建</button>
     <button id="top-settings-btn" class="top-btn ghost"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.2 5.2l1.8 1.8M17 17l1.8 1.8M18.8 5.2L17 7M7 17l-1.8 1.8"/></svg>设置</button>
   </header>
   <div id="main-grid">
