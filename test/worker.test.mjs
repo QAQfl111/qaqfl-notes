@@ -317,6 +317,39 @@ check("home has topbar and settings UI",
   check("owner settings isolated", v.data.settings.glass !== 0.3);
 }
 
+
+// ---- Email verification (stubbed Resend) ----
+{
+  env.RESEND_API_KEY = "test-key";
+  let sentCode = null;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).includes("api.resend.com")) {
+      sentCode = JSON.parse(opts.body).subject.match(/(\d{6})/)[1];
+      return new Response("{}", { status: 200 });
+    }
+    return realFetch(url, opts);
+  };
+  cookie = "";
+  let v = await call("POST", "/api/register",
+    { username: "bob", password: "bob-pass-123" }, false);
+  check("register without code rejected", v.status === 400);
+  v = await call("POST", "/api/register/code",
+    { username: "bob", email: "bob@example.com" }, false);
+  check("verification code sent", v.status === 200 && !!sentCode);
+  v = await call("POST", "/api/register",
+    { username: "bob", password: "bob-pass-123", email: "bob@example.com", code: "000000" }, false);
+  check("wrong code rejected", v.status === 401);
+  v = await call("POST", "/api/register",
+    { username: "bob", password: "bob-pass-123", email: "bob@example.com", code: sentCode }, false);
+  check("register with email code ok", v.status === 200 && v.data.username === "bob");
+  v = await call("POST", "/api/register/code",
+    { username: "bobby", email: "bob@example.com" }, false);
+  check("duplicate email rejected", v.status === 409);
+  globalThis.fetch = realFetch;
+  delete env.RESEND_API_KEY;
+}
+
 // logout
 r = await call("POST", "/api/logout", {});
 check("logout ok", r.status === 200);

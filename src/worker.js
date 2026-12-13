@@ -415,7 +415,8 @@ async function handleFetch(request, env) {
         hasPasskey = wa.credentials.length > 0 || (idxRaw && Object.keys(JSON.parse(idxRaw)).length > 0);
       }
       return json({ authenticated: !!me, needsSetup: !passRecord, hasPasskey,
-        username: me ? me.username : "", isOwner: me ? me.id === "owner" : false });
+        username: me ? me.username : "", isOwner: me ? me.id === "owner" : false,
+        emailVerification: !!env.RESEND_API_KEY });
     }
 
     if (path === "/api/setup" && request.method === "POST") {
@@ -461,6 +462,47 @@ async function handleFetch(request, env) {
         isOwner: me.id === "owner" }, 200, { "Set-Cookie": sessionCookie(token) });
     }
 
+
+    if (path === "/api/register/code" && request.method === "POST") {
+      if (!env.RESEND_API_KEY) return err("邮箱验证还没配置好", 503);
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      const username = String(body.username || "").trim();
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!validUsername(username)) return err("用户名 2-20 位，只能用字母、数字、下划线、横线或中文");
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return err("邮箱格式不对");
+      const users = await loadUsers(env);
+      const ownerName = await env.NOTES.get(OWNER_NAME_KEY);
+      if (users.byName[username.toLowerCase()] ||
+          (ownerName && ownerName.toLowerCase() === username.toLowerCase()))
+        return err("这个用户名已经被注册了", 409);
+      if (users.byEmail && users.byEmail[email]) return err("这个邮箱已经注册过账号了", 409);
+      const ip = request.headers.get("CF-Connecting-IP") || "local";
+      const rlKey = "regcode:" + b64url(await sha256(ip + "|" + email));
+      const last = Number(await env.NOTES.get(rlKey)) || 0;
+      if (Date.now() - last < 60000) return err("验证码发得太频繁，1 分钟后再试", 429);
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000);
+      const codeHash = b64url(await sha256(code + "|" + username.toLowerCase()));
+      await env.NOTES.put("pending:reg:" + username.toLowerCase(),
+        JSON.stringify({ email, codeHash, exp: Date.now() + 600000, attempts: 0 }),
+        { expirationTtl: 600 });
+      await env.NOTES.put(rlKey, String(Date.now()), { expirationTtl: 86400 });
+      const res = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+          Authorization: "Bearer " + env.RESEND_API_KEY },
+        body: JSON.stringify({
+          from: env.MAIL_FROM || "备忘录 <noreply@qaqfl.xyz>",
+          to: [email],
+          subject: "备忘录注册验证码：" + code,
+          text: "你正在注册备忘录账号「" + username + "」。\n\n验证码：" + code +
+            "\n\n10 分钟内有效。如果不是你本人操作，忽略这封邮件即可。",
+        }),
+      });
+      if (!res.ok) return err("验证码发送失败，请检查邮箱或稍后再试", 502);
+      return json({ ok: true });
+    }
+
     if (path === "/api/register" && request.method === "POST") {
       if (!passRecord) return err("网站还没有完成首次设置", 409);
       if (!env.SESSION_SECRET) return err("服务器尚未完成配置", 500);
@@ -480,11 +522,31 @@ async function handleFetch(request, env) {
       if (users.byName[lower] || (ownerName && ownerName.toLowerCase() === lower))
         return err("这个用户名已经被注册了", 409);
       if (Object.keys(users.byName).length >= MAX_USERS) return err("注册人数已满", 403);
+      let email = "";
+      if (env.RESEND_API_KEY) {
+        email = String(body.email || "").trim().toLowerCase();
+        const pendRaw = await env.NOTES.get("pending:reg:" + lower);
+        if (!pendRaw) return err("请先获取邮箱验证码");
+        const pend = JSON.parse(pendRaw);
+        if (pend.exp < Date.now()) return err("验证码过期了，请重新获取");
+        if (pend.email !== email) return err("邮箱和获取验证码时填的不一致");
+        if (pend.attempts >= 5) return err("验证码错误次数太多，请重新获取", 429);
+        const codeHash = b64url(await sha256(String(body.code || "") + "|" + lower));
+        if (!timingSafeEqual(codeHash, pend.codeHash)) {
+          pend.attempts++;
+          await env.NOTES.put("pending:reg:" + lower, JSON.stringify(pend),
+            { expirationTtl: 600 });
+          return err("验证码不对", 401);
+        }
+        await env.NOTES.delete("pending:reg:" + lower);
+        if (users.byEmail && users.byEmail[email]) return err("这个邮箱已经注册过账号了", 409);
+      }
       const id = crypto.randomUUID();
       const pass = await makePasswordRecord(password, 1);
       await env.NOTES.put("user:" + id, JSON.stringify(
-        { username, pass, createdAt: Date.now() }));
+        { username, email, pass, createdAt: Date.now() }));
       users.byName[lower] = id;
+      if (email) { users.byEmail = users.byEmail || {}; users.byEmail[email] = id; }
       await env.NOTES.put(USERS_KEY, JSON.stringify(users));
       await env.NOTES.put(regKey, String(regCount + 1), { expirationTtl: 86400 });
       const me = userCtx(id, username, pass);
@@ -916,7 +978,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="setup-fields" class="hidden">
       <input id="setup-code" type="text" placeholder="设置码（首次设置时需要）" autocomplete="off">
     </div>
-    <input id="auth-username" type="text" placeholder="用户名（站长可留空）" autocomplete="username">
+    <input id="auth-username" type="text" placeholder="用户名" autocomplete="username">
+    <div id="register-email" class="hidden">
+      <input id="auth-email" type="email" placeholder="邮箱" autocomplete="email">
+      <div style="display:flex;gap:10px">
+        <input id="auth-code" type="text" inputmode="numeric" placeholder="邮箱验证码" autocomplete="one-time-code" style="flex:1">
+        <button id="auth-send-code" class="btn-ghost" style="height:48px;padding:0 18px;border-radius:14px;flex:none;font-weight:600">发送验证码</button>
+      </div>
+    </div>
     <input id="auth-password" type="password" placeholder="密码" autocomplete="current-password">
     <div id="setup-confirm" class="hidden">
       <input id="auth-password2" type="password" placeholder="再输入一次新密码" autocomplete="new-password">
@@ -1030,6 +1099,7 @@ var needsSetup = false;
 var hasPasskey = false;
 var authMode = "login";
 var accountInfo = { username: "", isOwner: false };
+var emailVerification = false;
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
@@ -2210,6 +2280,7 @@ function showAuth(){
   $("setup-confirm").classList.toggle("hidden", !(needsSetup || authMode === "register"));
   $("auth-username").classList.toggle("hidden", needsSetup);
   $("auth-toggle").classList.toggle("hidden", needsSetup);
+  $("register-email").classList.toggle("hidden", !(authMode === "register" && emailVerification));
   $("auth-toggle").textContent = authMode === "register" ? "已有账号？去登录" : "没有账号？注册一个";
   $("auth-title").textContent = needsSetup ? "设置访问密码" : "备忘录";
   $("auth-desc").textContent = needsSetup
@@ -2239,8 +2310,12 @@ function submitAuth(){
     if (password !== $("auth-password2").value) {
       $("auth-error").textContent = "两次输入的密码不一样"; return;
     }
+    if (emailVerification && !$("auth-code").value.trim()) {
+      $("auth-error").textContent = "请填邮箱验证码"; return;
+    }
     req = api("/api/register", { method: "POST",
-      body: { username: $("auth-username").value.trim(), password: password } });
+      body: { username: $("auth-username").value.trim(), password: password,
+        email: $("auth-email").value.trim(), code: $("auth-code").value.trim() } });
   } else {
     req = api("/api/login", { method: "POST",
       body: { username: $("auth-username").value.trim(), password: password } });
@@ -2256,6 +2331,30 @@ function submitAuth(){
 }
 
 $("auth-btn").addEventListener("click", submitAuth);
+$("auth-send-code").addEventListener("click", function(){
+  var btn = $("auth-send-code");
+  $("auth-error").textContent = "";
+  if (!$("auth-username").value.trim()) { $("auth-error").textContent = "先填用户名"; return; }
+  if (!$("auth-email").value.trim()) { $("auth-error").textContent = "先填邮箱"; return; }
+  btn.disabled = true;
+  api("/api/register/code", { method: "POST", body: {
+    username: $("auth-username").value.trim(), email: $("auth-email").value.trim() } })
+  .then(function(){
+    $("auth-error").style.color = "var(--muted)";
+    $("auth-error").textContent = "验证码已发送到邮箱，10 分钟内有效";
+    var left = 60;
+    btn.textContent = left + "s 后重发";
+    var timer = setInterval(function(){
+      left--;
+      if (left <= 0) { clearInterval(timer); btn.disabled = false; btn.textContent = "发送验证码"; }
+      else btn.textContent = left + "s 后重发";
+    }, 1000);
+  }).catch(function(e){
+    $("auth-error").style.color = "";
+    $("auth-error").textContent = e.message;
+    btn.disabled = false;
+  });
+});
 $("auth-toggle").addEventListener("click", function(){
   authMode = authMode === "register" ? "login" : "register";
   $("auth-error").textContent = "";
@@ -2524,6 +2623,7 @@ api("/api/me").then(function(me){
   needsSetup = me.needsSetup;
   hasPasskey = !!me.hasPasskey;
   accountInfo = { username: me.username || "", isOwner: !!me.isOwner };
+  emailVerification = !!me.emailVerification;
   if (me.authenticated) {
     return api("/api/state").then(function(data){ enterApp(data.state); });
   }
