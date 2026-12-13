@@ -684,23 +684,24 @@ button:active{transform:scale(.96)}
 .trash-head p{color:var(--muted);margin:8px 0 0;font-size:14px}
 .trash-empty-btn{flex:none;height:42px;padding:0 18px;border-radius:999px;
   background:rgba(255,59,48,.12);color:var(--danger);font-weight:600;font-size:14px}
-.trash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.trash-grid{display:grid;grid-template-columns:repeat(auto-fill,260px);gap:16px;justify-content:start}
 .trash-card{background:var(--hover);border-radius:20px;padding:18px;cursor:pointer;
+  width:260px;height:200px;box-sizing:border-box;display:flex;flex-direction:column;
   animation:fadeUp .35s ease both;transition:transform .18s ease,box-shadow .18s ease}
 .trash-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(0,0,0,.1)}
 .trash-card:active{transform:scale(.98)}
 .trash-card-title{font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trash-card-meta{color:var(--muted);font-size:12px;margin-top:6px}
 .trash-card-preview{color:var(--muted);font-size:13px;line-height:1.6;margin-top:10px;
-  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:62px}
-.trash-card-btns{display:flex;gap:10px;margin-top:14px}
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;flex:1}
+.trash-card-btns{display:flex;gap:10px;margin-top:14px;flex:none}
 .trash-btn{flex:1;height:38px;border-radius:999px;font-size:14px;font-weight:600;
   background:var(--card);box-shadow:0 3px 10px rgba(0,0,0,.06)}
 .trash-btn.restore{color:var(--accent-dark)}
 .trash-btn.danger{color:var(--danger)}
 .trash-none{text-align:center;color:var(--muted);font-size:40px;padding:70px 0}
 .trash-none div{font-size:15px;margin-top:12px}
-@media (max-width:820px){ #trash-panel{padding:24px 20px 110px} .trash-head h1{font-size:28px}
+@media (max-width:820px){ #trash-panel{padding:24px 20px 110px} .trash-head h1{font-size:28px} .trash-grid{grid-template-columns:1fr} .trash-card{width:100%}
   .trash-back-btn{display:inline-block !important} }
 .trash-back-btn{display:none;color:var(--accent-dark);font-size:16px;padding:0 0 14px}
 .nb-item .nb-actions{display:none;gap:2px}
@@ -1448,7 +1449,7 @@ function renderEditor(){
     b.classList.toggle("on", b.getAttribute("data-mode") === mode);
   });
   if (!n) {
-    $("editor-empty").classList.remove("hidden");
+    $("editor-empty").classList.toggle("hidden", view === "trash");
     $("editor-scroll").classList.add("hidden");
     $("pin-btn").classList.remove("on");
     return;
