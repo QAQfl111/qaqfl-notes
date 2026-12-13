@@ -733,6 +733,59 @@ button:active{transform:scale(.96)}
   .card,#notebook-list,.auth-card,.modal{
     background:linear-gradient(135deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 42%,rgba(255,255,255,.07) 78%,rgba(255,255,255,.01)),var(--card-alpha)}
 }
+/* Liquid Glass everywhere: every button and detail */
+button,.tool-btn,.ctx-item,.trash-btn,.btn-ghost,.btn-accent,.btn-danger,
+.btn-primary,.top-btn.primary,.upload-btn,.trash-empty-btn,#move-select,
+.modal input[type="text"],.modal input[type="password"],.modal input[type="url"],
+.auth-card input,.trash-card,#preview details.fold,#preview pre,#sync-banner{
+  -webkit-backdrop-filter:blur(16px) saturate(190%);
+  backdrop-filter:blur(16px) saturate(190%);
+  border:1px solid var(--glass-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),inset 0 -1px 0 rgba(255,255,255,.25),
+    0 6px 20px rgba(0,0,0,.1)}
+.btn-ghost,.trash-btn,.ctx-item,.tool-btn,#move-select,.trash-card,
+.modal input[type="text"],.modal input[type="password"],.modal input[type="url"],
+.auth-card input{
+  background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 45%,rgba(255,255,255,.24)),var(--glass)}
+.btn-accent,.btn-primary,.top-btn.primary,.upload-btn,.tool-btn.on{
+  background:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,.05) 45%,rgba(255,255,255,.28)),
+    linear-gradient(180deg,rgba(245,179,1,.88),rgba(232,162,0,.82));
+  color:#fff;border-color:rgba(255,255,255,.6)}
+.btn-danger,.trash-empty-btn{
+  background:linear-gradient(135deg,rgba(255,255,255,.45),rgba(255,255,255,.05) 45%,rgba(255,255,255,.22)),
+    linear-gradient(180deg,rgba(255,69,58,.85),rgba(255,59,48,.8));
+  color:#fff;border-color:rgba(255,255,255,.55)}
+.trash-btn.danger{background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 45%,rgba(255,255,255,.24)),var(--glass);color:var(--danger)}
+.nb-item:hover,.tree-note:hover,.ctx-item:hover,.tool-btn:hover{
+  background:linear-gradient(135deg,rgba(255,255,255,.55),rgba(255,255,255,.1) 50%,rgba(255,255,255,.28)),var(--glass);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 4px 14px rgba(0,0,0,.08)}
+.tree-note.active,.nb-item.active{
+  background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 45%,rgba(255,255,255,.24)),
+    linear-gradient(180deg,rgba(245,179,1,.34),rgba(245,179,1,.22));
+  border:1px solid rgba(255,255,255,.5);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.75),0 4px 14px rgba(0,0,0,.07)}
+#preview details.fold,#preview pre{
+  background:linear-gradient(135deg,rgba(255,255,255,.4),rgba(255,255,255,.06) 45%,rgba(255,255,255,.18)),var(--glass)}
+#sync-banner{background:linear-gradient(135deg,rgba(255,255,255,.45),rgba(255,255,255,.08)),rgba(245,179,1,.25)}
+.modal input[type="range"]{-webkit-appearance:none;appearance:none;height:8px;border-radius:999px;
+  background:linear-gradient(90deg,rgba(245,179,1,.85),rgba(245,179,1,.45));
+  border:1px solid var(--glass-border);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.15),inset 0 -1px 0 rgba(255,255,255,.6)}
+.modal input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border-radius:50%;
+  background:linear-gradient(135deg,rgba(255,255,255,.95),rgba(255,255,255,.35) 55%,rgba(255,255,255,.7)),
+    linear-gradient(180deg,rgba(245,179,1,.9),rgba(232,162,0,.85));
+  border:1px solid rgba(255,255,255,.8);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),0 4px 12px rgba(0,0,0,.22);cursor:pointer}
+.modal input[type="range"]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;
+  background:linear-gradient(180deg,rgba(245,179,1,.9),rgba(232,162,0,.85));
+  border:1px solid rgba(255,255,255,.8);box-shadow:0 4px 12px rgba(0,0,0,.22);cursor:pointer}
+@media (prefers-color-scheme:dark){
+  .btn-ghost,.trash-btn,.ctx-item,.tool-btn,#move-select,.trash-card,
+  .modal input[type="text"],.modal input[type="password"],.modal input[type="url"],
+  .auth-card input,.nb-item:hover,.tree-note:hover,.ctx-item:hover,.tool-btn:hover,
+  #preview details.fold,#preview pre{
+    background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.03) 45%,rgba(255,255,255,.09)),var(--glass)}
+}
 .nb-item .nb-actions{display:none;gap:2px}
 @media (hover:hover){ .nb-item:hover .nb-actions{display:flex} }
 body.editing-folders .nb-item .nb-actions{display:flex}
@@ -2012,11 +2065,11 @@ function openSettings(){
     '<input id="set-bg-url" type="url" placeholder="https://example.com/bg.jpg" value="' +
       esc(appSettings.backgroundUrl || "") + '">' +
     '<label>遮罩强度 <span id="set-opacity-val"></span></label>' +
-    '<input id="set-bg-opacity" type="range" min="0" max="0.9" step="0.05">' +
+    '<input id="set-bg-opacity" type="range" min="0" max="0.9" step="0.01">' +
     '<label>背景模糊 <span id="set-blur-val"></span></label>' +
-    '<input id="set-bg-blur" type="range" min="0" max="20" step="1">' +
+    '<input id="set-bg-blur" type="range" min="0" max="20" step="0.5">' +
     '<label>液态玻璃浓度 <span id="set-glass-val"></span>（越低越透明）</label>' +
-    '<input id="set-glass" type="range" min="0.1" max="0.95" step="0.05">' +
+    '<input id="set-glass" type="range" min="0.1" max="0.95" step="0.01">' +
     '<p class="auth-error" id="modal-error"></p>' +
     '<div class="modal-btns">' +
     '<button class="btn-ghost" id="set-bg-clear">清除背景</button>' +
