@@ -664,8 +664,8 @@ body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18
 .nb-item .nb-chevron{color:#c7c7cc;font-size:17px;font-weight:600;transition:transform .18s}
 .nb-item.open .nb-chevron{transform:rotate(90deg)}
 .nb-item{cursor:pointer}
-.tree-notes{margin:2px 10px 8px 34px;border-left:1px solid var(--border);padding-left:8px}
-.tree-note{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:14px;cursor:pointer}
+.tree-notes{margin:4px 10px 8px;padding-left:22px;display:flex;flex-direction:column;gap:6px}
+.tree-note{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:18px;cursor:pointer}
 .tree-note:hover{background:var(--hover)}
 .tree-note.active{background:var(--selected)}
 .tree-note-icon{font-size:15px;line-height:1.5;flex:none}
@@ -984,14 +984,13 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
   box-shadow:inset 0 1px 0 #fff,0 3px 10px rgba(0,0,0,.2);
   transition:transform .38s cubic-bezier(.34,1.56,.64,1),background .12s ease,box-shadow .2s ease}
 .modal input[type="range"].dragging::-webkit-slider-thumb{transform:scale(1.6);
-  background:rgba(255,255,255,.06);
-  -webkit-backdrop-filter:blur(1px) saturate(220%) brightness(1.08);
-  backdrop-filter:blur(1px) saturate(220%) brightness(1.08);
-  border-color:rgba(255,255,255,.9);
-  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.98),inset 0 -1.5px 0 rgba(255,255,255,.75),
-    inset 1.5px 0 0 rgba(255,255,255,.8),inset -1.5px 0 0 rgba(255,255,255,.8),
-    inset 0 6px 10px -6px rgba(255,255,255,.9),inset 0 -6px 10px -6px rgba(255,255,255,.7),
-    0 10px 26px rgba(0,0,0,.18)}
+  background:rgba(255,255,255,.03);
+  -webkit-backdrop-filter:saturate(230%) brightness(1.06);
+  backdrop-filter:saturate(230%) brightness(1.06);
+  border-color:rgba(255,255,255,.32);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -1px 0 rgba(255,255,255,.3),
+    inset 1px 0 0 rgba(255,255,255,.35),inset -1px 0 0 rgba(255,255,255,.35),
+    0 8px 22px rgba(0,0,0,.14)}
 .modal input[type="range"]::-moz-range-track{height:7px;border-radius:999px;background:rgba(120,120,128,.28)}
 .modal input[type="range"]::-moz-range-progress{height:7px;border-radius:999px;background:#f5b301}
 .modal input[type="range"]::-moz-range-thumb{width:38px;height:26px;border-radius:999px;
@@ -1039,8 +1038,8 @@ button:active{transform:scale(.9)}
     <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="30" height="30"><defs><linearGradient id="y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="1" stop-color="#ffc400"/></linearGradient><clipPath id="r"><rect width="180" height="180" rx="40"/></clipPath></defs><g clip-path="url(#r)"><rect width="180" height="180" fill="#f7f7f5"/><rect width="180" height="58" fill="url(#y)"/><line x1="10" y1="50" x2="170" y2="50" stroke="#fff" stroke-width="3" stroke-dasharray="7 6" stroke-linecap="round"/><g stroke="#b9b9be" stroke-width="2.4" stroke-linecap="round"><line x1="22" y1="88" x2="158" y2="88"/><line x1="22" y1="118" x2="158" y2="118"/><line x1="22" y1="148" x2="158" y2="148"/></g></g></svg>备忘录<span class="brand-sub">note.qaqfl.xyz</span></div>
     <div class="search-box"><span style="display:flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input id="search" type="search" placeholder="搜索备忘录"></div>
     <span class="top-spacer"></span>
-    <button id="top-new-note" class="top-btn primary">✎ 新建</button>
-    <button id="top-settings-btn" class="top-btn ghost">设置</button>
+    <button id="top-new-note" class="top-btn primary"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>新建</button>
+    <button id="top-settings-btn" class="top-btn ghost"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.2 5.2l1.8 1.8M17 17l1.8 1.8M18.8 5.2L17 7M7 17l-1.8 1.8"/></svg>设置</button>
   </header>
   <div id="main-grid">
   <aside id="sidebar" class="card">
@@ -1048,7 +1047,7 @@ button:active{transform:scale(.9)}
     <div id="notebook-list"></div>
     <div class="side-foot">
       <button id="new-notebook-btn"><span>＋</span>新建文件夹</button>
-      <button id="settings-btn" class="small">⚙ 设置</button>
+      <button id="settings-btn" class="small"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:5px"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.2 5.2l1.8 1.8M17 17l1.8 1.8M18.8 5.2L17 7M7 17l-1.8 1.8"/></svg>设置</button>
     </div>
   </aside>
 
