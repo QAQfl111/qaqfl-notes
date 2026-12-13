@@ -633,20 +633,22 @@ body.has-bg .card{background:var(--card-alpha); backdrop-filter:blur(18px)}
 #sidebar{padding:22px 16px 14px; background:transparent; box-shadow:none; overflow:visible}
 body.has-bg #sidebar{background:transparent; backdrop-filter:none}
 .side-title{font-size:32px;font-weight:800;letter-spacing:.5px;padding:2px 6px 16px}
-#notebook-list{overflow-y:auto;flex:1;min-height:0;background:var(--card);
+#notebook-list{overflow-y:auto;flex:0 1 auto;min-height:0;background:var(--card);
   border-radius:26px;box-shadow:var(--shadow);padding:6px 0;align-content:start}
 body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18px)}
-.nb-item{display:flex;align-items:center;gap:13px;width:calc(100% - 28px);text-align:left;
+.nb-item{display:flex;align-items:center;gap:13px;flex-wrap:nowrap;width:calc(100% - 28px);text-align:left;
   margin:0 14px;padding:13px 2px;font-size:16px;border-bottom:1px solid var(--border)}
 .nb-item:last-child{border-bottom:0}
 .nb-item.active .nb-name{font-weight:700}
 .nb-item.active .nb-icon{color:var(--accent)}
 .nb-item .nb-icon{color:var(--accent);flex:none;display:flex}
-.nb-item .nb-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nb-item .nb-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nb-item .nb-count,.nb-item .nb-chevron,.nb-item .nb-actions{flex:none}
 .nb-item .nb-count{color:var(--muted);font-size:15px}
 .nb-item .nb-chevron{color:#c7c7cc;font-size:17px;font-weight:600}
 .nb-item .nb-actions{display:none;gap:2px}
-.nb-item:hover .nb-actions{display:flex}
+@media (hover:hover){ .nb-item:hover .nb-actions{display:flex} }
+body.editing-folders .nb-item .nb-actions{display:flex}
 .icon-btn{padding:4px 6px;border-radius:999px;color:var(--muted);font-size:13px;line-height:1}
 .icon-btn:hover{background:var(--hover);color:var(--accent)}
 .side-foot{display:flex;gap:10px;padding-top:14px}
@@ -787,16 +789,24 @@ body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18
 
 @media (max-width:1080px){ #main-grid{grid-template-columns:240px 290px 1fr} }
 @media (max-width:820px){
-  #topbar{padding:8px 16px 2px;gap:10px;height:60px}
-  .brand{font-size:18px} .brand .brand-sub{display:none}
+  #topbar{padding:8px 16px 2px;gap:10px;height:58px}
+  .brand{display:none}
   #topbar .search-box{display:none}
-  .top-btn{height:38px;padding:0 15px;font-size:14px}
-  #main-grid{grid-template-columns:1fr;padding:6px 16px 16px;gap:0}
+  #top-new-note{display:none}
+  .top-btn{height:42px;padding:0 20px;font-size:16px}
+  #main-grid{grid-template-columns:1fr;padding:4px 16px 96px;gap:0}
+  #sidebar{padding:10px 0 0}
+  .side-title{padding:6px 4px 18px}
+  #notebook-list{border-radius:28px;padding:4px 0}
+  .nb-item{padding:16px 2px;font-size:17px}
+  .side-foot{padding-top:16px}
+  .side-foot button{height:50px;font-size:16px}
+  #list-pane{border-radius:28px}
+  #editor-pane{border-radius:28px}
   #sidebar,#list-pane,#editor-pane{display:none}
   body[data-pane="folders"] #sidebar{display:flex}
   body[data-pane="list"] #list-pane{display:flex}
   body[data-pane="editor"] #editor-pane{display:flex}
-  body[data-pane="folders"] #topbar .brand{visibility:hidden}
   .side-title{font-size:36px}
   #back-btn{display:inline-flex;font-size:20px;font-weight:700}
   #back-folders{display:inline-block;color:var(--accent-dark);font-size:16px;padding:0 0 10px}
@@ -847,7 +857,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
 <div id="app" class="hidden">
   <header id="topbar">
     <div class="brand"><svg width="30" height="30" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#fff"/><rect width="64" height="20" fill="#f5b301"/><g stroke="#c7c7cc" stroke-width="4" stroke-linecap="round"><line x1="12" y1="34" x2="52" y2="34"/><line x1="12" y1="45" x2="52" y2="45"/><line x1="12" y1="56" x2="38" y2="56"/></g></svg>备忘录<span class="brand-sub">note.qaqfl.xyz</span></div>
-    <div class="search-box"><span>⌕</span><input id="search" type="search" placeholder="搜索备忘录"></div>
+    <div class="search-box"><span style="display:flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input id="search" type="search" placeholder="搜索备忘录"></div>
     <span class="top-spacer"></span>
     <button id="top-new-note" class="top-btn primary">✎ 新建</button>
     <button id="top-settings-btn" class="top-btn ghost">设置</button>
@@ -858,6 +868,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
     <div id="notebook-list"></div>
     <div class="side-foot">
       <button id="new-notebook-btn"><span>＋</span>新建文件夹</button>
+      <button id="edit-folders-btn" class="small">编辑</button>
       <button id="settings-btn" class="small">⚙ 设置</button>
     </div>
   </aside>
@@ -870,7 +881,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
     <div id="note-list"></div>
     <div id="new-note-bar">
       <span id="note-count"></span>
-      <button id="new-note-btn" title="新建备忘录">✎</button>
+      <button id="new-note-btn" title="新建备忘录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
     </div>
   </section>
 
@@ -919,8 +930,8 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
   </main>
   </div>
   <div id="mobile-bar">
-    <div class="search-box"><span>⌕</span><input id="mobile-search" type="search" placeholder="搜索"></div>
-    <button id="mobile-compose" title="新建备忘录">✎</button>
+    <div class="search-box"><span style="display:flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input id="mobile-search" type="search" placeholder="搜索"></div>
+    <button id="mobile-compose" title="新建备忘录"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
   </div>
 </div>
 
@@ -1899,6 +1910,10 @@ function doLogout(){
     .catch(function(){ needsSetup = false; showAuth(); });
 }
 $("settings-btn").addEventListener("click", openSettings);
+$("edit-folders-btn").addEventListener("click", function(){
+  var on = document.body.classList.toggle("editing-folders");
+  $("edit-folders-btn").textContent = on ? "完成" : "编辑";
+});
 $("top-settings-btn").addEventListener("click", openSettings);
 $("top-new-note").addEventListener("click", newNote);
 document.addEventListener("visibilitychange", function(){
