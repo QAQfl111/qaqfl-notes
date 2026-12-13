@@ -53,6 +53,42 @@ if (scriptMatch) {
   }
   check("client script parses", parses);
   check("client math regex intact", scriptMatch[1].includes(String.raw`/\$\$([\s\S]+?)\$\$/g`));
+  check("highlight.js loaded", home.text.includes("highlight.min.js"));
+  // Luogu container rendering, exercised with a minimal marked stub.
+  const luogu = scriptMatch[1].match(
+    /\/\/ === Luogu render start ===([\s\S]*?)\/\/ === Luogu render end ===/);
+  check("luogu render section present", !!luogu);
+  if (luogu) {
+    const escStub = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+    const markedStub = {
+      Renderer: function () {},
+      setOptions() {},
+      use() {},
+      parse: (t) => "<p>" + t.trim() + "</p>",
+      parseInline: (t) => t,
+    };
+    const factory = new Function("esc", "marked", "window", "$",
+      luogu[1] + "\nreturn { renderBlocks };");
+    const { renderBlocks } = factory(escStub, markedStub, { marked: markedStub },
+      () => ({ querySelectorAll: () => [] }));
+    const sample = [
+      "::::info[标题]{open}", "", "折叠内容", "", "::::", "",
+      ":::align{center}", "", "居中", "", ":::", "",
+      ":::epigraph[——作者]", "", "引言", "", ":::", "",
+      "::cute-table{tuack}", "", "| a |", "| - |", "| ^ |",
+    ].join("\n");
+    const out = renderBlocks(sample, []);
+    check("fold box renders open details",
+      out.includes('<details class="fold fold-info" open>') && out.includes("<summary>标题</summary>"));
+    check("align center renders", out.includes('<div class="align-center">'));
+    check("epigraph renders author",
+      out.includes('class="epigraph"') && out.includes("——作者"));
+    check("cute-table marker emitted", out.includes("@@CUTETABLE@@"));
+    const nested = renderBlocks(
+      ":::::warning[外层]\n\n::::info[内层]\n\n里面\n\n::::\n\n:::::", []);
+    check("nested fold boxes render",
+      nested.includes("fold-warning") && nested.includes("fold-info"));
+  }
 }
 
 // setup flow
