@@ -248,6 +248,7 @@ async function rateLimitCheck(env, request) {
   try {
     const rec = JSON.parse(raw);
     if (rec.until && rec.until > Date.now()) return { key, count: rec.count, locked: true };
+    if (rec.until) return { key, count: 0, locked: false };
     return { key, count: rec.count || 0, locked: false };
   } catch {
     return { key, count: 0, locked: false };
@@ -255,7 +256,7 @@ async function rateLimitCheck(env, request) {
 }
 async function rateLimitFail(env, key, count) {
   const next = count + 1;
-  const rec = { count: next, until: next >= 10 ? Date.now() + 15 * 60 * 1000 : 0 };
+  const rec = { count: next, until: next >= 5 ? Date.now() + 5 * 60 * 1000 : 0 };
   await env.NOTES.put(key, JSON.stringify(rec), { expirationTtl: 3600 });
 }
 async function rateLimitClear(env, key) {
@@ -324,7 +325,7 @@ async function handleFetch(request, env) {
       if (!passRecord) return err("还没有设置密码", 409);
       if (!env.SESSION_SECRET) return err("服务器尚未完成配置", 500);
       const rl = await rateLimitCheck(env, request);
-      if (rl.locked) return err("尝试次数太多，请 15 分钟后再试", 429);
+      if (rl.locked) return err("尝试次数太多，请 5 分钟后再试", 429);
       const body = await readJson(request);
       if (!body) return err("请求格式不对");
       const ok = await verifyPassword(String(body.password || ""), passRecord);
