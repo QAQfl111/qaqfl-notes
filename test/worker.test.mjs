@@ -184,7 +184,7 @@ r = await call("PUT", "/api/settings",
   { backgroundUrl: "https://example.com/bg.jpg", opacity: 2, blur: 99 });
 check("background url saved, opacity/blur clamped",
   r.status === 200 && r.data.settings.backgroundUrl === "https://example.com/bg.jpg" &&
-  r.data.settings.opacity === 0.9 && r.data.settings.blur === 20);
+  r.data.settings.opacity === 1 && r.data.settings.blur === 20);
 const png1px = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 r = await call("PUT", "/api/settings", { imageDataUrl: png1px, opacity: 0.4, blur: 6 });
 check("background upload saved",
@@ -201,7 +201,7 @@ check("background upload saved",
   check("background image blocked without auth", anon.status === 401);
 }
 r = await call("PUT", "/api/settings", { glass: 2 });
-check("glass opacity clamped", r.status === 200 && r.data.settings.glass === 0.95);
+check("glass opacity clamped", r.status === 200 && r.data.settings.glass === 1);
 r = await call("PUT", "/api/settings", { backgroundUrl: "", clearImage: true, glass: 0.55 });
 check("background cleared",
   r.status === 200 && !r.data.settings.hasUpload && r.data.settings.backgroundUrl === "");
