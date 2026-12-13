@@ -214,7 +214,8 @@ check("home has topbar and settings UI",
   home.text.includes("从相册选择图片上传") &&
   home.text.includes("tree-note") && home.text.includes('id="ctx-menu"') && home.text.includes("trash-panel") &&
   home.text.includes("清空最近删除") && home.text.includes("液态玻璃浓度") &&
-  !home.text.includes('id="edit-folders-btn"'));
+  !home.text.includes('id="edit-folders-btn"') &&
+  home.text.includes("qaqfl-notes-bg-v1"));
 
 // logout
 r = await call("POST", "/api/logout", {});
