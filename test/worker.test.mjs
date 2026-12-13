@@ -278,6 +278,45 @@ check("home has topbar and settings UI",
   check("webauthn credential deleted", v.status === 200 && v.data.credentials.length === 0);
 }
 
+
+// ---- Multi-user accounts ----
+{
+  const ownerCookie = cookie;
+  cookie = "";
+  let v = await call("POST", "/api/register", { username: "alice", password: "alice-pass-1" }, false);
+  check("register alice", v.status === 200 && v.data.username === "alice" && cookie.startsWith("session="));
+  const aliceCookie = cookie;
+  check("alice gets seed data", v.data.state.notes.length === 1);
+  v = await call("POST", "/api/notes", { notebookId: "default", title: "alice 的秘密", body: "hi" });
+  check("alice creates note", v.status === 200 || v.status === 201);
+  v = await call("GET", "/api/state");
+  check("alice sees own notes", v.data.state.notes.some(n => n.title === "alice 的秘密"));
+  cookie = ownerCookie;
+  v = await call("GET", "/api/state");
+  check("owner cannot see alice notes", !v.data.state.notes.some(n => n.title === "alice 的秘密"));
+  cookie = "";
+  v = await call("POST", "/api/register", { username: "Alice", password: "whatever-1" }, false);
+  check("duplicate username rejected", v.status === 409);
+  v = await call("POST", "/api/login", { username: "alice", password: "wrong-pass" }, false);
+  check("alice wrong password rejected", v.status === 401);
+  v = await call("POST", "/api/login", { username: "alice", password: "alice-pass-1" }, false);
+  check("alice login ok", v.status === 200 && v.data.username === "alice");
+  v = await call("POST", "/api/claim-username", { username: "alice2" });
+  check("non-owner cannot claim", v.status === 403);
+  cookie = ownerCookie;
+  v = await call("POST", "/api/claim-username", { username: "boss" });
+  check("owner claims username", v.status === 200 && v.data.username === "boss");
+  cookie = "";
+  v = await call("POST", "/api/login", { username: "boss", password: "newpassword456" }, false);
+  check("owner login by claimed name", v.status === 200 && v.data.isOwner === true);
+  cookie = aliceCookie;
+  v = await call("PUT", "/api/settings", { glass: 0.3 });
+  check("alice settings saved", v.status === 200 && v.data.settings.glass === 0.3);
+  cookie = ownerCookie;
+  v = await call("GET", "/api/settings");
+  check("owner settings isolated", v.data.settings.glass !== 0.3);
+}
+
 // logout
 r = await call("POST", "/api/logout", {});
 check("logout ok", r.status === 200);

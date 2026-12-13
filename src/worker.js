@@ -67,9 +67,9 @@ async function verifyPassword(password, record) {
   return timingSafeEqual(hash, unb64(record.hash));
 }
 
-async function signSession(env, version) {
+async function signSession(env, version, userId = "owner") {
   const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
-  const payload = exp + "." + version;
+  const payload = exp + "." + version + "." + userId;
   const key = await crypto.subtle.importKey(
     "raw", enc.encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
   );
@@ -96,10 +96,10 @@ async function verifySession(env, token, currentVersion) {
     return false;
   }
   if (!ok) return false;
-  const [expStr, versionStr] = payload.split(".");
+  const [expStr, versionStr, userId] = payload.split(".");
   if (Number(expStr) < Math.floor(Date.now() / 1000)) return false;
-  if (Number(versionStr) !== currentVersion) return false;
-  return true;
+  if (currentVersion != null && Number(versionStr) !== currentVersion) return false;
+  return { version: Number(versionStr), userId: userId || "owner" };
 }
 function sessionCookie(token) {
   return (
@@ -135,8 +135,8 @@ function err(message, status = 400) {
   return json({ error: message }, status);
 }
 
-async function loadData(env) {
-  const raw = await env.NOTES.get(DATA_KEY);
+async function loadData(env, key = DATA_KEY) {
+  const raw = await env.NOTES.get(key);
   if (raw) {
     try {
       const data = JSON.parse(raw);
@@ -219,9 +219,9 @@ function seedData() {
     ],
   };
 }
-async function saveData(env, data) {
+async function saveData(env, data, key = DATA_KEY) {
   data.rev = (data.rev || 0) + 1;
-  await env.NOTES.put(DATA_KEY, JSON.stringify(data));
+  await env.NOTES.put(key, JSON.stringify(data));
   return data;
 }
 function publicState(data) {
@@ -266,8 +266,8 @@ async function rateLimitClear(env, key) {
 
 // ---- WebAuthn (passkey) ----
 const WA_KEY = "config:webauthn";
-async function waLoad(env){ const raw=await env.NOTES.get(WA_KEY); return raw?JSON.parse(raw):{credentials:[]}; }
-async function waSave(env,d){ await env.NOTES.put(WA_KEY,JSON.stringify(d)); }
+async function waLoad(env,key=WA_KEY){ const raw=await env.NOTES.get(key); return raw?JSON.parse(raw):{credentials:[]}; }
+async function waSave(env,d,key=WA_KEY){ await env.NOTES.put(key,JSON.stringify(d)); }
 async function waChallenge(env,type){
   const c=crypto.getRandomValues(new Uint8Array(32));
   const key="wa:chal:"+b64url(await sha256(b64url(c)));
@@ -327,6 +327,56 @@ function derToRaw(sig){
   return out;
 }
 
+// ---- Multi-user accounts ----
+// The original single password becomes the owner account (data:v1 unchanged).
+// Registered users get their own data/settings/passkey keys.
+const USERS_KEY = "config:users";
+const OWNER_NAME_KEY = "config:owner-name";
+const WA_INDEX_KEY = "config:wa-index";
+const MAX_USERS = 200;
+function validUsername(name) {
+  return typeof name === "string" && /^[A-Za-z0-9_\-一-鿿]{2,20}$/.test(name) &&
+    !["owner", "admin", "root", "system"].includes(name.toLowerCase());
+}
+async function loadUsers(env) {
+  const raw = await env.NOTES.get(USERS_KEY);
+  return raw ? JSON.parse(raw) : { byName: {} };
+}
+function userCtx(id, username, pass) {
+  const own = id === "owner";
+  return { id, username: username || "", pass,
+    dataKey: own ? DATA_KEY : "data:user:" + id,
+    settingsKey: own ? SETTINGS_KEY : "settings:user:" + id,
+    bgKey: own ? BG_IMAGE_KEY : "bgimage:user:" + id,
+    waKey: own ? WA_KEY : "webauthn:user:" + id };
+}
+async function resolveUser(env, id, passRecord) {
+  if (!id || id === "owner") {
+    const name = await env.NOTES.get(OWNER_NAME_KEY);
+    return userCtx("owner", name || "", passRecord);
+  }
+  const raw = await env.NOTES.get("user:" + id);
+  if (!raw) return null;
+  const rec = JSON.parse(raw);
+  return userCtx(id, rec.username, rec.pass);
+}
+async function findUserByName(env, name, passRecord) {
+  const lower = String(name || "").trim().toLowerCase();
+  if (!lower) return resolveUser(env, "owner", passRecord);
+  const ownerName = await env.NOTES.get(OWNER_NAME_KEY);
+  if (ownerName && ownerName.toLowerCase() === lower) return resolveUser(env, "owner", passRecord);
+  const users = await loadUsers(env);
+  const id = users.byName[lower];
+  return id ? resolveUser(env, id, passRecord) : null;
+}
+async function sessionUser(env, request, passRecord) {
+  const sess = await verifySession(env, getCookie(request, "session"), null);
+  if (!sess) return null;
+  const me = await resolveUser(env, sess.userId, passRecord);
+  if (!me || !me.pass || sess.version !== (me.pass.version || 1)) return null;
+  return me;
+}
+
 async function handleFetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -357,11 +407,15 @@ async function handleFetch(request, env) {
     const passRecord = passRaw ? JSON.parse(passRaw) : null;
 
     if (path === "/api/me" && request.method === "GET") {
-      const authed = passRecord
-        ? await verifySession(env, getCookie(request, "session"), passRecord.version || 1)
-        : false;
-      const wa = passRecord ? await waLoad(env) : { credentials: [] };
-      return json({ authenticated: authed, needsSetup: !passRecord, hasPasskey: wa.credentials.length > 0 });
+      const me = passRecord ? await sessionUser(env, request, passRecord) : null;
+      let hasPasskey = false;
+      if (passRecord) {
+        const wa = await waLoad(env);
+        const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
+        hasPasskey = wa.credentials.length > 0 || (idxRaw && Object.keys(JSON.parse(idxRaw)).length > 0);
+      }
+      return json({ authenticated: !!me, needsSetup: !passRecord, hasPasskey,
+        username: me ? me.username : "", isOwner: me ? me.id === "owner" : false });
     }
 
     if (path === "/api/setup" && request.method === "POST") {
@@ -393,25 +447,72 @@ async function handleFetch(request, env) {
       if (rl.locked) return err("尝试次数太多，请 5 分钟后再试", 429);
       const body = await readJson(request);
       if (!body) return err("请求格式不对");
-      const ok = await verifyPassword(String(body.password || ""), passRecord);
+      const me = await findUserByName(env, body.username, passRecord);
+      const ok = me && me.pass
+        ? await verifyPassword(String(body.password || ""), me.pass) : false;
       if (!ok) {
         await rateLimitFail(env, rl.key, rl.count);
-        return err("密码不对", 401);
+        return err("用户名或密码不对", 401);
       }
       await rateLimitClear(env, rl.key);
-      const token = await signSession(env, passRecord.version || 1);
-      const data = (await loadData(env)) || seedData();
-      return json({ ok: true, state: publicState(data) }, 200, { "Set-Cookie": sessionCookie(token) });
+      const token = await signSession(env, me.pass.version || 1, me.id);
+      const data = (await loadData(env, me.dataKey)) || seedData();
+      return json({ ok: true, state: publicState(data), username: me.username,
+        isOwner: me.id === "owner" }, 200, { "Set-Cookie": sessionCookie(token) });
+    }
+
+    if (path === "/api/register" && request.method === "POST") {
+      if (!passRecord) return err("网站还没有完成首次设置", 409);
+      if (!env.SESSION_SECRET) return err("服务器尚未完成配置", 500);
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      const username = String(body.username || "").trim();
+      const password = String(body.password || "");
+      if (!validUsername(username)) return err("用户名 2-20 位，只能用字母、数字、下划线、横线或中文");
+      if (password.length < 8) return err("密码至少 8 位");
+      const ip = request.headers.get("CF-Connecting-IP") || "local";
+      const regKey = "reg:" + b64url(await sha256(ip));
+      const regCount = Number(await env.NOTES.get(regKey)) || 0;
+      if (regCount >= 10) return err("注册太频繁，请明天再试", 429);
+      const users = await loadUsers(env);
+      const lower = username.toLowerCase();
+      const ownerName = await env.NOTES.get(OWNER_NAME_KEY);
+      if (users.byName[lower] || (ownerName && ownerName.toLowerCase() === lower))
+        return err("这个用户名已经被注册了", 409);
+      if (Object.keys(users.byName).length >= MAX_USERS) return err("注册人数已满", 403);
+      const id = crypto.randomUUID();
+      const pass = await makePasswordRecord(password, 1);
+      await env.NOTES.put("user:" + id, JSON.stringify(
+        { username, pass, createdAt: Date.now() }));
+      users.byName[lower] = id;
+      await env.NOTES.put(USERS_KEY, JSON.stringify(users));
+      await env.NOTES.put(regKey, String(regCount + 1), { expirationTtl: 86400 });
+      const me = userCtx(id, username, pass);
+      const data = seedData();
+      await env.NOTES.put(me.dataKey, JSON.stringify(data));
+      const token = await signSession(env, 1, id);
+      return json({ ok: true, state: publicState(data), username, isOwner: false },
+        200, { "Set-Cookie": sessionCookie(token) });
     }
 
 
     if (path === "/api/webauthn/login/options" && request.method === "POST") {
       if (!passRecord) return err("还没有设置密码", 409);
-      const wa = await waLoad(env);
-      if (!wa.credentials.length) return err("还没有添加通行密钥，先用密码登录后在设置里添加", 404);
+      const body = await readJson(request);
+      let allow = [];
+      if (body && body.username) {
+        const me = await findUserByName(env, body.username, passRecord);
+        if (me) allow = (await waLoad(env, me.waKey)).credentials;
+      } else {
+        const wa = await waLoad(env);
+        const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
+        if (!wa.credentials.length && !(idxRaw && Object.keys(JSON.parse(idxRaw)).length))
+          return err("还没有添加通行密钥，先用密码登录后在设置里添加", 404);
+        allow = wa.credentials;
+      }
       const challenge = await waChallenge(env, "login");
       return json({ challenge, rpId: url.hostname, timeout: 120000,
-        allowCredentials: wa.credentials.map(c => ({ type: "public-key", id: c.id })),
+        allowCredentials: allow.map(c => ({ type: "public-key", id: c.id })),
         userVerification: "preferred" });
     }
     if (path === "/api/webauthn/login/verify" && request.method === "POST") {
@@ -423,7 +524,11 @@ async function handleFetch(request, env) {
       const fail = async () => { await rateLimitFail(env, rl.key, rl.count); return err("通行密钥验证失败", 401); };
       const cd = waParseClientData(String(body.clientDataJSON || ""), "webauthn.get", url.origin);
       if (!cd || !(await waConsumeChallenge(env, cd.challenge, "login"))) return fail();
-      const wa = await waLoad(env);
+      const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
+      const idx = idxRaw ? JSON.parse(idxRaw) : {};
+      const me = await resolveUser(env, idx[body.id] || "owner", passRecord);
+      if (!me) return fail();
+      const wa = await waLoad(env, me.waKey);
       const cred = wa.credentials.find(c => c.id === body.id);
       if (!cred) return fail();
       let authData, sig;
@@ -441,11 +546,12 @@ async function handleFetch(request, env) {
       const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw, signed);
       if (!ok) return fail();
       cred.counter = ad.counter; cred.lastUsedAt = Date.now();
-      await waSave(env, wa);
+      await waSave(env, wa, me.waKey);
       await rateLimitClear(env, rl.key);
-      const token = await signSession(env, passRecord.version || 1);
-      const data = (await loadData(env)) || seedData();
-      return json({ ok: true, state: publicState(data) }, 200, { "Set-Cookie": sessionCookie(token) });
+      const token = await signSession(env, me.pass.version || 1, me.id);
+      const data = (await loadData(env, me.dataKey)) || seedData();
+      return json({ ok: true, state: publicState(data), username: me.username,
+        isOwner: me.id === "owner" }, 200, { "Set-Cookie": sessionCookie(token) });
     }
 
     if (path === "/api/logout" && request.method === "POST") {
@@ -454,15 +560,28 @@ async function handleFetch(request, env) {
 
     // Everything below requires a valid session.
     if (!passRecord) return err("还没有设置密码", 409);
-    const authed = await verifySession(env, getCookie(request, "session"), passRecord.version || 1);
-    if (!authed) return err("请先登录", 401);
+    const me = await sessionUser(env, request, passRecord);
+    if (!me) return err("请先登录", 401);
+
+    if (path === "/api/claim-username" && request.method === "POST") {
+      if (me.id !== "owner") return err("只有站长账号需要设置用户名", 403);
+      if (me.username) return err("用户名已经设置过了", 409);
+      const body = await readJson(request);
+      const username = String((body && body.username) || "").trim();
+      if (!validUsername(username)) return err("用户名 2-20 位，只能用字母、数字、下划线、横线或中文");
+      const users = await loadUsers(env);
+      if (users.byName[username.toLowerCase()]) return err("这个用户名已经被注册了", 409);
+      await env.NOTES.put(OWNER_NAME_KEY, username);
+      return json({ ok: true, username });
+    }
 
 
     if (path === "/api/webauthn/register/options" && request.method === "POST") {
-      const wa = await waLoad(env);
+      const wa = await waLoad(env, me.waKey);
       const challenge = await waChallenge(env, "register");
       return json({ challenge, rp: { id: url.hostname, name: "备忘录" },
-        user: { id: b64url(enc.encode("owner")), name: "owner", displayName: "备忘录" },
+        user: { id: b64url(enc.encode(me.id)), name: me.username || "owner",
+          displayName: me.username || "备忘录" },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }],
         timeout: 120000, attestation: "none",
         excludeCredentials: wa.credentials.map(c => ({ type: "public-key", id: c.id })),
@@ -485,26 +604,36 @@ async function handleFetch(request, env) {
       let cose;
       try { cose = cborDecode(authData.slice(55 + credIdLen)); } catch { return err("通行密钥数据不对", 400); }
       if (cose.get(3) !== -7 || cose.get(-1) !== 1) return err("不支持的通行密钥类型", 400);
-      const wa = await waLoad(env);
+      const wa = await waLoad(env, me.waKey);
       if (!wa.credentials.some(c => c.id === credId)) {
         wa.credentials.push({ id: credId, x: b64url(cose.get(-2)), y: b64url(cose.get(-3)),
           counter: ad.counter, createdAt: Date.now(), lastUsedAt: 0,
           label: String(body.label || "通行密钥").slice(0, 40) });
-        await waSave(env, wa);
+        await waSave(env, wa, me.waKey);
+        const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
+        const idx = idxRaw ? JSON.parse(idxRaw) : {};
+        idx[credId] = me.id;
+        await env.NOTES.put(WA_INDEX_KEY, JSON.stringify(idx));
       }
       return json({ ok: true, credentials: wa.credentials.map(c =>
         ({ id: c.id, label: c.label, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt })) });
     }
     if (path === "/api/webauthn/credentials" && request.method === "GET") {
-      const wa = await waLoad(env);
+      const wa = await waLoad(env, me.waKey);
       return json({ credentials: wa.credentials.map(c =>
         ({ id: c.id, label: c.label, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt })) });
     }
     if (path === "/api/webauthn/credentials" && request.method === "DELETE") {
       const body = await readJson(request);
-      const wa = await waLoad(env);
+      const wa = await waLoad(env, me.waKey);
       wa.credentials = wa.credentials.filter(c => c.id !== (body && body.id));
-      await waSave(env, wa);
+      await waSave(env, wa, me.waKey);
+      const idxRaw = await env.NOTES.get(WA_INDEX_KEY);
+      if (idxRaw && body) {
+        const idx = JSON.parse(idxRaw);
+        if (idx[body.id] === me.id) { delete idx[body.id];
+          await env.NOTES.put(WA_INDEX_KEY, JSON.stringify(idx)); }
+      }
       return json({ ok: true, credentials: wa.credentials.map(c =>
         ({ id: c.id, label: c.label, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt })) });
     }
@@ -512,19 +641,25 @@ async function handleFetch(request, env) {
     if (path === "/api/change-password" && request.method === "POST") {
       const body = await readJson(request);
       if (!body) return err("请求格式不对");
-      const ok = await verifyPassword(String(body.current || ""), passRecord);
+      const ok = await verifyPassword(String(body.current || ""), me.pass);
       if (!ok) return err("当前密码不对", 401);
       const next = String(body.next || "");
       if (next.length < 8) return err("新密码至少 8 位");
-      const version = (passRecord.version || 1) + 1;
+      const version = (me.pass.version || 1) + 1;
       const record = await makePasswordRecord(next, version);
-      await env.NOTES.put(PASS_KEY, JSON.stringify(record));
-      const token = await signSession(env, version);
+      if (me.id === "owner") {
+        await env.NOTES.put(PASS_KEY, JSON.stringify(record));
+      } else {
+        const raw = await env.NOTES.get("user:" + me.id);
+        const rec = JSON.parse(raw); rec.pass = record;
+        await env.NOTES.put("user:" + me.id, JSON.stringify(rec));
+      }
+      const token = await signSession(env, version, me.id);
       return json({ ok: true }, 200, { "Set-Cookie": sessionCookie(token) });
     }
 
     if (path === "/api/settings" && request.method === "GET") {
-      const raw = await env.NOTES.get(SETTINGS_KEY);
+      const raw = await env.NOTES.get(me.settingsKey);
       const settings = raw ? JSON.parse(raw) : {};
       return json({ settings: {
         backgroundUrl: settings.backgroundUrl || "",
@@ -538,7 +673,7 @@ async function handleFetch(request, env) {
     if (path === "/api/settings" && request.method === "PUT") {
       const body = await readJson(request);
       if (!body) return err("请求格式不对");
-      const raw = await env.NOTES.get(SETTINGS_KEY);
+      const raw = await env.NOTES.get(me.settingsKey);
       const settings = raw ? JSON.parse(raw) : {};
       if (body.backgroundUrl !== undefined) {
         const url = String(body.backgroundUrl || "").trim();
@@ -552,12 +687,12 @@ async function handleFetch(request, env) {
         const m = dataUrl.match(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/);
         if (!m) return err("图片格式不对，请上传 png/jpg/webp/gif 图片");
         if (dataUrl.length > 2800000) return err("图片太大了，请换一张小一点的");
-        await env.NOTES.put(BG_IMAGE_KEY, dataUrl);
+        await env.NOTES.put(me.bgKey, dataUrl);
         settings.hasUpload = true;
         settings.backgroundUrl = "";
       }
       if (body.clearImage) {
-        await env.NOTES.delete(BG_IMAGE_KEY);
+        await env.NOTES.delete(me.bgKey);
         settings.hasUpload = false;
         settings.backgroundUrl = "";
       }
@@ -574,7 +709,7 @@ async function handleFetch(request, env) {
         settings.glass = isFinite(v) ? Math.min(1, Math.max(0.01, v)) : 0.55;
       }
       settings.updatedAt = Date.now();
-      await env.NOTES.put(SETTINGS_KEY, JSON.stringify(settings));
+      await env.NOTES.put(me.settingsKey, JSON.stringify(settings));
       return json({ settings: {
         backgroundUrl: settings.backgroundUrl || "",
         hasUpload: !!settings.hasUpload,
@@ -585,7 +720,7 @@ async function handleFetch(request, env) {
       }});
     }
     if (path === "/api/background-image" && request.method === "GET") {
-      const dataUrl = await env.NOTES.get(BG_IMAGE_KEY);
+      const dataUrl = await env.NOTES.get(me.bgKey);
       if (!dataUrl) return err("没有上传的背景图", 404);
       const m = dataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,(.+)$/);
       if (!m) return err("背景图数据损坏", 500);
@@ -599,10 +734,10 @@ async function handleFetch(request, env) {
     }
 
 
-    let data = await loadData(env);
+    let data = await loadData(env, me.dataKey);
     if (!data) {
       data = seedData();
-      await env.NOTES.put(DATA_KEY, JSON.stringify(data));
+      await env.NOTES.put(me.dataKey, JSON.stringify(data));
     }
 
     if (path === "/api/state" && request.method === "GET") {
@@ -616,7 +751,7 @@ async function handleFetch(request, env) {
       if (data.notebooks.length >= MAX_NOTEBOOKS) return err("记事本太多了", 409);
       const notebook = { id: crypto.randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
       data.notebooks.push(notebook);
-      await saveData(env, data);
+      await saveData(env, data, me.dataKey);
       return json({ notebook, rev: data.rev }, 201);
     }
 
@@ -630,7 +765,7 @@ async function handleFetch(request, env) {
         const name = cleanString(body && body.name, MAX_NAME);
         if (!name || !name.trim()) return err("记事本名称不能为空");
         data.notebooks[idx].name = name.trim();
-        await saveData(env, data);
+        await saveData(env, data, me.dataKey);
         return json({ notebook: data.notebooks[idx], rev: data.rev });
       }
       if (request.method === "DELETE") {
@@ -643,7 +778,7 @@ async function handleFetch(request, env) {
             note.updatedAt = now;
           }
         }
-        await saveData(env, data);
+        await saveData(env, data, me.dataKey);
         return json({ ok: true, rev: data.rev });
       }
     }
@@ -666,7 +801,7 @@ async function handleFetch(request, env) {
         deletedAt: null,
       };
       data.notes.push(note);
-      await saveData(env, data);
+      await saveData(env, data, me.dataKey);
       return json({ note, rev: data.rev }, 201);
     }
 
@@ -696,12 +831,12 @@ async function handleFetch(request, env) {
           note.deletedAt = body.deleted ? new Date().toISOString() : null;
         }
         note.updatedAt = new Date().toISOString();
-        await saveData(env, data);
+        await saveData(env, data, me.dataKey);
         return json({ note, rev: data.rev });
       }
       if (request.method === "DELETE") {
         data.notes.splice(idx, 1);
-        await saveData(env, data);
+        await saveData(env, data, me.dataKey);
         return json({ ok: true, rev: data.rev });
       }
     }
@@ -781,6 +916,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="setup-fields" class="hidden">
       <input id="setup-code" type="text" placeholder="设置码（首次设置时需要）" autocomplete="off">
     </div>
+    <input id="auth-username" type="text" placeholder="用户名（站长可留空）" autocomplete="username">
     <input id="auth-password" type="password" placeholder="密码" autocomplete="current-password">
     <div id="setup-confirm" class="hidden">
       <input id="auth-password2" type="password" placeholder="再输入一次新密码" autocomplete="new-password">
@@ -788,6 +924,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <button id="auth-btn" class="btn-primary">解锁</button>
     <button id="auth-passkey" class="btn-ghost hidden" style="width:100%;height:48px;border-radius:999px;margin-top:12px;font-size:16px;font-weight:600">使用通行密钥解锁</button>
     <p id="auth-error" class="auth-error"></p>
+    <button id="auth-toggle" class="hidden" style="color:var(--accent-dark);font-size:15px;font-weight:600;padding:8px">没有账号？注册一个</button>
   </div>
 </div>
 
@@ -891,6 +1028,8 @@ var mode = window.innerWidth > 820 ? "split" : "edit";
 var dirty = false, saving = false, saveTimer = null, lastInputAt = 0;
 var needsSetup = false;
 var hasPasskey = false;
+var authMode = "login";
+var accountInfo = { username: "", isOwner: false };
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
@@ -1887,7 +2026,8 @@ function openSettings(){
     '<button class="btn-ghost" id="set-cancel">取消</button>' +
     '<button class="btn-accent" id="set-save">保存</button></div>' +
     '<div class="settings-sep"></div>' +
-    '<label>账号</label>' +
+    '<label>账号' + (accountInfo.username ? '：' + esc(accountInfo.username) : accountInfo.isOwner ? '：站长（未设置用户名）' : '') + '</label>' +
+    (accountInfo.isOwner && !accountInfo.username ? '<div class="settings-row" style="margin-bottom:10px"><button class="btn-ghost" id="set-claim-name">设置我的用户名</button></div>' : '') +
     '<div id="set-passkey-list"></div>' +
     '<div class="settings-row">' +
     '<button class="btn-ghost" id="set-add-passkey">添加通行密钥</button></div>' +
@@ -2033,6 +2173,17 @@ function openSettings(){
     applyGlass(appSettings.glass);
     openChangePassword();
   };
+  var claimBtn = $("set-claim-name");
+  if (claimBtn) claimBtn.onclick = function(){
+    showModal("设置用户名", "设置后，登录时填这个用户名 + 你的密码。用户名只能设置一次。", {
+      fields: [{ placeholder: "用户名（2-20 位）" }], okText: "设置",
+      onOk: function(values){
+        return api("/api/claim-username", { method: "POST", body: { username: values[0].trim() } })
+          .then(function(d){ accountInfo.username = d.username;
+            setTimeout(function(){ showModal("已设置", "你的用户名是 " + d.username + "，以后登录填它就行。"); }, 50); });
+      }
+    });
+  };
   $("set-add-passkey").onclick = addPasskey;
   refreshPasskeys();
   $("set-logout").onclick = function(){
@@ -2056,13 +2207,16 @@ function showAuth(){
   $("app").classList.add("hidden");
   $("auth").classList.remove("hidden");
   $("setup-fields").classList.toggle("hidden", !needsSetup);
-  $("setup-confirm").classList.toggle("hidden", !needsSetup);
+  $("setup-confirm").classList.toggle("hidden", !needsSetup || authMode !== "register");
+  $("auth-username").classList.toggle("hidden", needsSetup);
+  $("auth-toggle").classList.toggle("hidden", needsSetup);
+  $("auth-toggle").textContent = authMode === "register" ? "已有账号？去登录" : "没有账号？注册一个";
   $("auth-title").textContent = needsSetup ? "设置访问密码" : "备忘录";
   $("auth-desc").textContent = needsSetup
     ? "第一次访问：输入设置码，并为这个备忘录设置一个访问密码（至少 8 位）。以后在任何设备打开，都用这个密码解锁。"
-    : "输入密码继续";
-  $("auth-btn").textContent = needsSetup ? "设置并进入" : "解锁";
-  $("auth-passkey").classList.toggle("hidden", needsSetup || !hasPasskey || !window.PublicKeyCredential);
+    : authMode === "register" ? "注册一个属于你的账号，笔记只存在你的账号下" : "输入账号密码继续";
+  $("auth-btn").textContent = needsSetup ? "设置并进入" : authMode === "register" ? "注册并进入" : "解锁";
+  $("auth-passkey").classList.toggle("hidden", needsSetup || authMode === "register" || !hasPasskey || !window.PublicKeyCredential);
   $("auth-password").placeholder = needsSetup ? "新密码（至少 8 位）" : "密码";
   setTimeout(function(){
     (needsSetup ? $("setup-code") : $("auth-password")).focus();
@@ -2079,12 +2233,22 @@ function submitAuth(){
     }
     req = api("/api/setup", { method: "POST",
       body: { setupCode: $("setup-code").value.trim(), password: password } });
+  } else if (authMode === "register") {
+    if (!$("auth-username").value.trim()) { $("auth-error").textContent = "请填用户名"; return; }
+    if (password.length < 8) { $("auth-error").textContent = "密码至少 8 位"; return; }
+    if (password !== $("auth-password2").value) {
+      $("auth-error").textContent = "两次输入的密码不一样"; return;
+    }
+    req = api("/api/register", { method: "POST",
+      body: { username: $("auth-username").value.trim(), password: password } });
   } else {
-    req = api("/api/login", { method: "POST", body: { password: password } });
+    req = api("/api/login", { method: "POST",
+      body: { username: $("auth-username").value.trim(), password: password } });
   }
   $("auth-btn").disabled = true;
   req.then(function(data){
     $("auth-password").value = ""; $("auth-password2").value = "";
+    accountInfo = { username: data.username || "", isOwner: !!data.isOwner };
     enterApp(data.state);
   }).catch(function(e){
     $("auth-error").textContent = e.message;
@@ -2092,7 +2256,12 @@ function submitAuth(){
 }
 
 $("auth-btn").addEventListener("click", submitAuth);
-["auth-password", "auth-password2", "setup-code"].forEach(function(id){
+$("auth-toggle").addEventListener("click", function(){
+  authMode = authMode === "register" ? "login" : "register";
+  $("auth-error").textContent = "";
+  showAuth();
+});
+["auth-username", "auth-password", "auth-password2", "setup-code"].forEach(function(id){
   $(id).addEventListener("keydown", function(e){ if (e.key === "Enter") submitAuth(); });
 });
 $("new-notebook-btn").addEventListener("click", newNotebook);
@@ -2279,7 +2448,7 @@ function bufToB64u(buf){
 }
 function passkeyLogin(){
   $("auth-error").textContent = "";
-  api("/api/webauthn/login/options", { method: "POST", body: {} }).then(function(opts){
+  api("/api/webauthn/login/options", { method: "POST", body: { username: $("auth-username").value.trim() } }).then(function(opts){
     return navigator.credentials.get({ publicKey: {
       challenge: b64uToBuf(opts.challenge), rpId: opts.rpId, timeout: opts.timeout,
       userVerification: opts.userVerification,
@@ -2293,7 +2462,7 @@ function passkeyLogin(){
       authenticatorData: bufToB64u(cred.response.authenticatorData),
       signature: bufToB64u(cred.response.signature)
     }});
-  }).then(function(data){ enterApp(data.state); })
+  }).then(function(data){ accountInfo = { username: data.username || "", isOwner: !!data.isOwner }; enterApp(data.state); })
   .catch(function(e){
     $("auth-error").textContent = e && e.name === "NotAllowedError"
       ? "已取消，或这台设备上没有可用的通行密钥" : (e.message || "通行密钥登录失败");
@@ -2354,6 +2523,7 @@ function addPasskey(){
 api("/api/me").then(function(me){
   needsSetup = me.needsSetup;
   hasPasskey = !!me.hasPasskey;
+  accountInfo = { username: me.username || "", isOwner: !!me.isOwner };
   if (me.authenticated) {
     return api("/api/state").then(function(data){ enterApp(data.state); });
   }
