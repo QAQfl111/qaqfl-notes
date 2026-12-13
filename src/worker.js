@@ -650,10 +650,10 @@ body.has-bg .card{background:var(--card-alpha); backdrop-filter:blur(18px)}
 body.has-bg #sidebar{background:transparent; backdrop-filter:none}
 .side-title{font-size:32px;font-weight:800;letter-spacing:.5px;padding:2px 6px 16px}
 #notebook-list{overflow-y:auto;flex:1;min-height:0;background:var(--card);
-  border-radius:26px;box-shadow:var(--shadow);padding:6px 0;align-content:start}
+  border-radius:26px;box-shadow:var(--shadow);padding:8px 0;align-content:start}
 body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18px)}
-.nb-item{display:flex;align-items:center;gap:13px;flex-wrap:nowrap;width:calc(100% - 28px);text-align:left;
-  margin:0 14px;padding:13px 2px;font-size:16px;border-bottom:1px solid var(--border)}
+.nb-item{display:flex;align-items:center;gap:13px;flex-wrap:nowrap;width:calc(100% - 20px);text-align:left;
+  margin:2px 10px;padding:13px 12px;font-size:16px;border-radius:18px}
 .nb-item:last-child{border-bottom:0}
 .nb-item.active .nb-name{font-weight:700}
 .nb-item.active .nb-icon{color:var(--accent)}
@@ -720,7 +720,7 @@ button:active{transform:scale(.96)}
   .trash-back-btn{display:inline-block !important} }
 .trash-back-btn{display:none;color:var(--accent-dark);font-size:16px;padding:0 0 14px}
 /* Apple Liquid Glass material */
-.top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#ctx-menu,
+.top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#format-bar,#ctx-menu,
 #mobile-compose,#new-note-btn,.modal,.card,#notebook-list,.auth-card{
   background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 42%,rgba(255,255,255,.24) 78%,rgba(255,255,255,.05)),var(--glass);
   -webkit-backdrop-filter:blur(20px) saturate(190%);
@@ -732,7 +732,7 @@ button:active{transform:scale(.96)}
   background:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,.06) 42%,rgba(255,255,255,.2) 78%,rgba(255,255,255,.04)),var(--card-alpha)}
 #sidebar{background:transparent;box-shadow:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none}
 @media (prefers-color-scheme:dark){
-  .top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#ctx-menu,
+  .top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#format-bar,#ctx-menu,
   #mobile-compose,#new-note-btn,.modal,.card,#notebook-list,.auth-card{
     background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.03) 42%,rgba(255,255,255,.09) 78%,rgba(255,255,255,.02)),var(--glass);
     box-shadow:inset 0 1px 0 rgba(255,255,255,.32),inset 0 -1px 0 rgba(255,255,255,.1),
@@ -835,7 +835,8 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   display:flex;align-items:center;gap:2px;padding:6px 10px;max-width:calc(100% - 24px);
   overflow-x:auto;scrollbar-width:none;background:var(--glass);backdrop-filter:blur(20px);
   border:1px solid var(--glass-border);border-radius:999px;box-shadow:0 10px 32px rgba(0,0,0,.14)}
-#toolbar::-webkit-scrollbar{display:none}
+#toolbar::-webkit-scrollbar,#format-bar::-webkit-scrollbar{display:none}
+#format-bar{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;z-index:5;display:flex;align-items:center;gap:2px;padding:6px 10px;max-width:calc(100% - 24px);overflow-x:auto;scrollbar-width:none;border-radius:999px}
 #toolbar .spacer{display:none}
 .tool-btn{height:38px;min-width:38px;padding:0 10px;border-radius:999px;font-size:14px;
   color:var(--text);display:inline-flex;align-items:center;justify-content:center;flex:none}
@@ -848,7 +849,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   display:flex;gap:10px;align-items:center}
 #sync-banner button{color:var(--accent-dark);font-weight:700}
 #editor-scroll{flex:1;overflow-y:auto;min-height:0}
-#editor-inner{max-width:860px;margin:0 auto;padding:96px 44px 48px}
+#editor-inner{max-width:860px;margin:0 auto;padding:96px 44px 110px}
 #note-title{width:100%;border:0;outline:none;background:none;font-size:28px;
   font-weight:800;padding:0;caret-color:var(--accent)}
 #note-date{color:var(--muted);font-size:13px;margin:10px 0 20px;text-align:center}
@@ -957,7 +958,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   .side-title{font-size:36px}
   #back-folders{display:inline-block;color:var(--accent-dark);font-size:16px;padding:0 0 10px}
   @media (prefers-color-scheme:dark){ #back-folders{color:var(--accent)} }
-  #editor-inner{padding:92px 22px 48px}
+  #editor-inner{padding:92px 22px 110px}
   #edit-area.split{grid-template-columns:1fr}
   #note-body{min-height:46dvh}
   .auth-card{padding:32px 24px 24px}
@@ -1065,16 +1066,7 @@ button:active{transform:scale(.9)}
 
   <main id="editor-pane" class="card">
     <div id="toolbar">
-      <button class="tool-btn fmt" data-fmt="bold" title="粗体"><b>B</b></button>
-      <button class="tool-btn fmt" data-fmt="italic" title="斜体"><i>I</i></button>
-      <button class="tool-btn fmt" data-fmt="strike" title="删除线"><s>S</s></button>
-      <button class="tool-btn fmt" data-fmt="h2" title="标题">H</button>
-      <button class="tool-btn fmt" data-fmt="check" title="清单">☑</button>
-      <button class="tool-btn fmt" data-fmt="code" title="代码">&lt;/&gt;</button>
-      <button class="tool-btn fmt" data-fmt="math" title="公式">∑</button>
-      <button class="tool-btn fmt" data-fmt="table" title="表格">▦</button>
-      <button class="tool-btn fmt" data-fmt="fold" title="折叠框（洛谷）">折叠</button>
-      <button class="tool-btn fmt" data-fmt="align" title="居中排版（洛谷）">居中</button>
+      <button id="back-btn" class="tool-btn" title="返回">‹ 返回</button>
       <span class="spacer"></span>
       <span id="save-status"></span>
       <button class="tool-btn mode-btn" data-mode="edit">编辑</button>
@@ -1085,7 +1077,18 @@ button:active{transform:scale(.9)}
       <button id="export-btn" class="tool-btn" title="导出 Markdown">⬇</button>
       <button id="restore-btn" class="tool-btn hidden" title="恢复这篇备忘录">↩ 恢复</button>
       <button id="delete-btn" class="tool-btn" title="删除">🗑</button>
-      <button id="back-btn" class="tool-btn" title="返回">‹ 返回</button>
+    </div>
+    <div id="format-bar">
+      <button class="tool-btn fmt" data-fmt="bold" title="粗体"><b>B</b></button>
+      <button class="tool-btn fmt" data-fmt="italic" title="斜体"><i>I</i></button>
+      <button class="tool-btn fmt" data-fmt="strike" title="删除线"><s>S</s></button>
+      <button class="tool-btn fmt" data-fmt="h2" title="标题">H</button>
+      <button class="tool-btn fmt" data-fmt="check" title="清单">☑</button>
+      <button class="tool-btn fmt" data-fmt="code" title="代码">&lt;/&gt;</button>
+      <button class="tool-btn fmt" data-fmt="math" title="公式">∑</button>
+      <button class="tool-btn fmt" data-fmt="table" title="表格">▦</button>
+      <button class="tool-btn fmt" data-fmt="fold" title="折叠框（洛谷）">折叠</button>
+      <button class="tool-btn fmt" data-fmt="align" title="居中排版（洛谷）">居中</button>
     </div>
     <div id="sync-banner" class="hidden">
       <span>其他设备上有更新。</span>
