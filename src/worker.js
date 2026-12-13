@@ -665,6 +665,44 @@ body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18
   border-radius:11px;font-size:15px;text-align:left}
 .ctx-item:hover{background:var(--hover)}
 .ctx-item.danger{color:var(--danger)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes popIn{from{opacity:0;transform:scale(.92) translateY(-4px)}to{opacity:1;transform:none}}
+@keyframes expandIn{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+.tree-notes{animation:expandIn .22s ease both}
+#ctx-menu{animation:popIn .16s ease both;transform-origin:top left}
+.modal{animation:popIn .2s ease both}
+#editor-inner.open-anim{animation:fadeUp .28s ease both}
+button{transition:transform .12s ease,background .15s ease,color .15s ease}
+button:active{transform:scale(.96)}
+.tree-note,.nb-item{transition:background .15s ease,transform .12s ease}
+.tree-note:active,.nb-item:active{transform:scale(.985)}
+.side-foot button{white-space:nowrap;font-size:14px;padding:0 6px}
+#new-notebook-btn{flex:1.35}
+#trash-panel{flex:1;overflow-y:auto;min-height:0;padding:34px 40px 60px;animation:fadeUp .3s ease both}
+.trash-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}
+.trash-head h1{font-size:32px;font-weight:800;margin:0}
+.trash-head p{color:var(--muted);margin:8px 0 0;font-size:14px}
+.trash-empty-btn{flex:none;height:42px;padding:0 18px;border-radius:999px;
+  background:rgba(255,59,48,.12);color:var(--danger);font-weight:600;font-size:14px}
+.trash-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+.trash-card{background:var(--hover);border-radius:20px;padding:18px;cursor:pointer;
+  animation:fadeUp .35s ease both;transition:transform .18s ease,box-shadow .18s ease}
+.trash-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px rgba(0,0,0,.1)}
+.trash-card:active{transform:scale(.98)}
+.trash-card-title{font-weight:700;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trash-card-meta{color:var(--muted);font-size:12px;margin-top:6px}
+.trash-card-preview{color:var(--muted);font-size:13px;line-height:1.6;margin-top:10px;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:62px}
+.trash-card-btns{display:flex;gap:10px;margin-top:14px}
+.trash-btn{flex:1;height:38px;border-radius:999px;font-size:14px;font-weight:600;
+  background:var(--card);box-shadow:0 3px 10px rgba(0,0,0,.06)}
+.trash-btn.restore{color:var(--accent-dark)}
+.trash-btn.danger{color:var(--danger)}
+.trash-none{text-align:center;color:var(--muted);font-size:40px;padding:70px 0}
+.trash-none div{font-size:15px;margin-top:12px}
+@media (max-width:820px){ #trash-panel{padding:24px 20px 110px} .trash-head h1{font-size:28px}
+  .trash-back-btn{display:inline-block !important} }
+.trash-back-btn{display:none;color:var(--accent-dark);font-size:16px;padding:0 0 14px}
 .nb-item .nb-actions{display:none;gap:2px}
 @media (hover:hover){ .nb-item:hover .nb-actions{display:flex} }
 body.editing-folders .nb-item .nb-actions{display:flex}
@@ -932,6 +970,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
       <span>其他设备上有更新。</span>
       <button id="sync-refresh">立即同步</button>
     </div>
+    <div id="trash-panel" class="hidden"></div>
     <div id="editor-empty" class="hidden">
       <div class="big">没有选中的备忘录</div>
       <div>从左侧选一篇，或者新建一篇开始写。<br>支持 Markdown 与 LaTeX 公式。</div>
@@ -1082,8 +1121,14 @@ function renderSidebar(){
       if (e.target.closest(".nb-actions")) return;
       var id = el.getAttribute("data-view");
       view = id;
+      if (id === "trash") {
+        selectedId = null;
+        renderAll();
+        setPane("editor");
+        return;
+      }
       expandedViews[id] = !expandedViews[id];
-      renderSidebar();
+      renderAll();
     });
     el.addEventListener("contextmenu", function(e){
       e.preventDefault();
@@ -1123,7 +1168,7 @@ function renderSidebar(){
 }
 function treeFolder(id, name, count, editable, searching){
   var notes = notesForView(id);
-  var open = searching ? notes.length > 0 : !!expandedViews[id];
+  var open = id === "trash" ? false : (searching ? notes.length > 0 : !!expandedViews[id]);
   var actions = "";
   if (editable) {
     actions = '<span class="nb-actions">' +
@@ -1321,7 +1366,83 @@ function renderList(){
     el.addEventListener("click", function(){ selectNote(el.getAttribute("data-id")); });
   });
 }
+function renderTrashPanel(){
+  var panel = $("trash-panel");
+  var show = view === "trash" && !currentNote();
+  panel.classList.toggle("hidden", !show);
+  $("toolbar").classList.toggle("hidden", show);
+  if (show) {
+    $("editor-empty").classList.add("hidden");
+    $("editor-scroll").classList.add("hidden");
+  }
+  if (!show) return;
+  var notes = notesForView("trash");
+  var html = '<button id="trash-back" class="trash-back-btn">‹ 文件夹</button>' +
+    '<div class="trash-head"><div><h1>最近删除</h1>' +
+    '<p>' + notes.length + ' 篇备忘录，点开可以查看，恢复后回到原来的文件夹。</p></div>' +
+    (notes.length
+      ? '<button id="empty-trash-btn" class="trash-empty-btn">清空最近删除</button>'
+      : "") +
+    "</div>";
+  if (!notes.length) {
+    html += '<div class="trash-none">🗑<div>最近删除是空的</div></div>';
+  } else {
+    html += '<div class="trash-grid">' + notes.map(function(n, i){
+      var nb = state.notebooks.find(function(v){ return v.id === n.notebookId; });
+      return '<div class="trash-card" data-id="' + esc(n.id) +
+        '" style="animation-delay:' + (i * 45) + 'ms" role="button">' +
+        '<div class="trash-card-title">📄 ' + esc(noteTitle(n)) + "</div>" +
+        '<div class="trash-card-meta">' + esc(fmtDate(n.deletedAt || n.updatedAt)) +
+        " 删除" + (nb ? " · 原在「" + esc(nb.name) + "」" : "") + "</div>" +
+        '<div class="trash-card-preview">' + esc(notePreview(n) || "（无内容）") + "</div>" +
+        '<div class="trash-card-btns">' +
+        '<button class="trash-btn restore" data-act="restore" data-id="' + esc(n.id) + '">↩ 恢复</button>' +
+        '<button class="trash-btn danger" data-act="purge" data-id="' + esc(n.id) + '">彻底删除</button>' +
+        "</div></div>";
+    }).join("") + "</div>";
+  }
+  panel.innerHTML = html;
+  panel.querySelectorAll(".trash-card").forEach(function(el){
+    el.addEventListener("click", function(e){
+      if (e.target.closest(".trash-btn")) return;
+      selectNote(el.getAttribute("data-id"));
+    });
+    el.addEventListener("contextmenu", function(e){
+      e.preventDefault();
+      noteMenu(el.getAttribute("data-id"), e.clientX, e.clientY);
+    });
+  });
+  panel.querySelectorAll(".trash-btn").forEach(function(btn){
+    btn.addEventListener("click", function(e){
+      e.stopPropagation();
+      var n = state.notes.find(function(v){ return v.id === btn.getAttribute("data-id"); });
+      if (!n) return;
+      if (btn.getAttribute("data-act") === "restore") restoreNote(n);
+      else permanentDeleteNote(n);
+    });
+  });
+  $("trash-back").addEventListener("click", function(){ setPane("folders"); });
+  var emptyBtn = $("empty-trash-btn");
+  if (emptyBtn) emptyBtn.addEventListener("click", function(){
+    showModal("清空最近删除",
+      "最近删除里的 " + notes.length + " 篇备忘录会被永久删除，无法恢复。",
+      { okText: "全部彻底删除", danger: true, onOk: function(){
+        var chain = Promise.resolve();
+        notes.forEach(function(n){
+          chain = chain.then(function(){
+            return api("/api/notes/" + encodeURIComponent(n.id), { method: "DELETE" })
+              .then(function(data){
+                state.rev = data.rev;
+                state.notes = state.notes.filter(function(v){ return v.id !== n.id; });
+              });
+          });
+        });
+        return chain.then(function(){ renderAll(); });
+      }});
+  });
+}
 function renderEditor(){
+  renderTrashPanel();
   var n = currentNote();
   document.querySelectorAll(".mode-btn").forEach(function(b){
     b.classList.toggle("on", b.getAttribute("data-mode") === mode);
@@ -1343,6 +1464,7 @@ function renderEditor(){
     (readOnly ? " · 已删除，可在最近删除中恢复" : "");
   $("pin-btn").classList.toggle("on", !!n.pinned);
   $("restore-btn").classList.toggle("hidden", !readOnly);
+  $("back-btn").style.display = readOnly ? "inline-flex" : "";
   $("delete-btn").title = readOnly ? "彻底删除" : "移到最近删除";
   var area = $("edit-area");
   area.className = mode === "split" ? "split" : "";
@@ -1623,6 +1745,11 @@ function selectNote(id){
   dirty = false;
   setSaveStatus("");
   renderAll();
+  var inner = $("editor-inner");
+  inner.classList.remove("open-anim");
+  void inner.offsetWidth;
+  inner.classList.add("open-anim");
+  $("editor-scroll").scrollTop = 0;
   setPane("editor");
 }
 function newNote(){
@@ -1997,7 +2124,13 @@ $("mobile-search").addEventListener("input", function(){
 });
 $("mobile-compose").addEventListener("click", newNote);
 $("back-folders").addEventListener("click", function(){ setPane("folders"); });
-$("back-btn").addEventListener("click", function(){ flushSave(); setPane("folders"); });
+$("back-btn").addEventListener("click", function(){
+    flushSave();
+    var n = currentNote();
+    if (n && n.deletedAt) { selectedId = null; view = "trash"; renderAll(); }
+    setPane(window.innerWidth > 820 ? "editor" : "folders");
+    if (window.innerWidth <= 820 && view === "trash" && !currentNote()) setPane("editor");
+  });
 $("note-title").addEventListener("input", function(){
   var n = currentNote(); if (n) n.title = $("note-title").value;
   markDirty(); renderSidebar();
