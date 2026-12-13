@@ -1924,11 +1924,20 @@ function pollSync(){
 }
 
 // === Settings + custom background ===
-var appSettings = { backgroundUrl: "", hasUpload: false, opacity: 0.55, blur: 0, glass: 0.55, updatedAt: 0 };
+var appSettings = { backgroundUrl: "", imageDataUrl: "", opacity: 0.55, blur: 0, glass: 0.55, updatedAt: 0 };
 var pendingBgImage = null; // data URL waiting to be saved
+var BG_LOCAL_KEY = "qaqfl-notes-bg-v1"; // background is per-device, not synced
+function readLocalBg(){
+  try {
+    var raw = localStorage.getItem(BG_LOCAL_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+function writeLocalBg(bg){
+  localStorage.setItem(BG_LOCAL_KEY, JSON.stringify(bg));
+}
 function bgImageSrc(s){
-  if (s.hasUpload) return "/api/background-image?v=" + (s.updatedAt || 0);
-  return s.backgroundUrl || "";
+  return s.imageDataUrl || s.backgroundUrl || "";
 }
 function applyBackground(s){
   var src = bgImageSrc(s);
@@ -1950,11 +1959,43 @@ function applyGlass(v){
   document.documentElement.style.setProperty("--glass-alpha", String(g));
 }
 function loadSettings(){
-  return api("/api/settings").then(function(data){
-    appSettings = data.settings;
-    applyGlass(appSettings.glass);
+  var local = readLocalBg();
+  if (local) {
+    appSettings.backgroundUrl = local.backgroundUrl || "";
+    appSettings.imageDataUrl = local.imageDataUrl || "";
+    appSettings.opacity = local.opacity != null ? local.opacity : 0.55;
+    appSettings.blur = local.blur || 0;
     applyBackground(appSettings);
-  }).catch(function(){ /* keep default background */ });
+  }
+  return api("/api/settings").then(function(data){
+    appSettings.glass = data.settings.glass;
+    applyGlass(appSettings.glass);
+    if (!local && (data.settings.backgroundUrl || data.settings.hasUpload)) {
+      // One-time migration of the old synced background to this device.
+      appSettings.opacity = data.settings.opacity;
+      appSettings.blur = data.settings.blur;
+      if (data.settings.backgroundUrl) {
+        appSettings.backgroundUrl = data.settings.backgroundUrl;
+        writeLocalBg({ backgroundUrl: appSettings.backgroundUrl, imageDataUrl: "",
+          opacity: appSettings.opacity, blur: appSettings.blur });
+        applyBackground(appSettings);
+      } else {
+        fetch("/api/background-image").then(function(r){ return r.blob(); })
+          .then(function(blob){
+            var reader = new FileReader();
+            reader.onload = function(){
+              appSettings.imageDataUrl = reader.result;
+              try {
+                writeLocalBg({ backgroundUrl: "", imageDataUrl: reader.result,
+                  opacity: appSettings.opacity, blur: appSettings.blur });
+              } catch (e) { /* too large for local storage; keep for session */ }
+              applyBackground(appSettings);
+            };
+            reader.readAsDataURL(blob);
+          }).catch(function(){});
+      }
+    }
+  }).catch(function(){ /* keep local background */ });
 }
 function openSettings(){
   pendingBgImage = null;
@@ -1962,7 +2003,7 @@ function openSettings(){
   var src = bgImageSrc(appSettings);
   box.innerHTML =
     "<h2>设置</h2>" +
-    "<p>自定义背景图会保存在服务器上，所有设备登录后同步显示。</p>" +
+    "<p>背景图只保存在这台设备上，不同步到其他设备，每台设备可以单独设置。</p>" +
     '<div id="bg-preview">' + (src ? "" : "暂无背景图") + "</div>" +
     '<button id="set-bg-upload" class="btn-accent upload-btn">🖼 从相册选择图片上传</button>' +
     '<input id="set-bg-file" type="file" accept="image/*" class="hidden">' +
@@ -2002,15 +2043,10 @@ function openSettings(){
     // Live-apply so the user sees the effect behind the dialog.
     applyBackground({
       backgroundUrl: pendingBgImage ? "" : url,
-      hasUpload: !!pendingBgImage || (!url && appSettings.hasUpload),
-      updatedAt: appSettings.updatedAt,
+      imageDataUrl: pendingBgImage || (!url ? appSettings.imageDataUrl : ""),
       opacity: Number($("set-bg-opacity").value),
       blur: Number($("set-bg-blur").value)
     });
-    if (pendingBgImage) {
-      $("bg-layer").style.backgroundImage =
-        'url("' + pendingBgImage.replace(/"/g, "%22") + '")';
-    }
   }
   $("set-bg-opacity").value = appSettings.opacity != null ? appSettings.opacity : 0.55;
   $("set-bg-blur").value = appSettings.blur || 0;
@@ -2033,26 +2069,26 @@ function openSettings(){
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);
         canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-        pendingBgImage = canvas.toDataURL("image/jpeg", 0.85);
+        pendingBgImage = canvas.toDataURL("image/jpeg", 0.82);
         $("set-bg-url").value = "";
         refreshPreview();
-        $("set-bg-status").textContent = "正在上传…";
-        api("/api/settings", { method: "PUT", body: {
-          imageDataUrl: pendingBgImage,
-          opacity: Number($("set-bg-opacity").value),
-          blur: Number($("set-bg-blur").value),
-          glass: Number($("set-glass").value)
-        }}).then(function(data){
-          appSettings = data.settings;
+        try {
+          writeLocalBg({ backgroundUrl: "", imageDataUrl: pendingBgImage,
+            opacity: Number($("set-bg-opacity").value),
+            blur: Number($("set-bg-blur").value) });
+          appSettings.imageDataUrl = pendingBgImage;
+          appSettings.backgroundUrl = "";
+          appSettings.opacity = Number($("set-bg-opacity").value);
+          appSettings.blur = Number($("set-bg-blur").value);
           pendingBgImage = null;
           src = bgImageSrc(appSettings);
           applyBackground(appSettings);
           refreshPreview();
-          $("set-bg-status").textContent = "✓ 背景图已上传并保存，其他设备同步显示";
-        }).catch(function(e){
+          $("set-bg-status").textContent = "✓ 背景图已保存到这台设备";
+        } catch (e) {
           $("set-bg-status").textContent = "";
-          $("modal-error").textContent = e.message;
-        });
+          $("modal-error").textContent = "图片太大了，这台设备存不下，请换一张小一点的";
+        }
       };
       img.src = reader.result;
     };
@@ -2065,33 +2101,46 @@ function openSettings(){
   $("set-cancel").onclick = function(){ close(true); };
   $("modal-back").onclick = function(e){ if (e.target === $("modal-back")) close(true); };
   $("set-bg-clear").onclick = function(){
-    api("/api/settings", { method: "PUT", body: {
-      backgroundUrl: "", clearImage: true,
-      opacity: Number($("set-bg-opacity").value),
-      blur: Number($("set-bg-blur").value),
-      glass: Number($("set-glass").value)
-    }}).then(function(data){
-      appSettings = data.settings;
-      applyBackground(appSettings);
-      close(false);
-    }).catch(function(e){ $("modal-error").textContent = e.message; });
+    try { localStorage.removeItem(BG_LOCAL_KEY); } catch (e) {}
+    appSettings.backgroundUrl = "";
+    appSettings.imageDataUrl = "";
+    pendingBgImage = null;
+    applyBackground(appSettings);
+    api("/api/settings", { method: "PUT",
+      body: { glass: Number($("set-glass").value) } })
+      .then(function(data){ appSettings.glass = data.settings.glass; })
+      .catch(function(){});
+    close(false);
   };
   $("set-save").onclick = function(){
-    var body = {
-      backgroundUrl: $("set-bg-url").value.trim(),
+    var url = $("set-bg-url").value.trim();
+    if (url && !/^https?:\\/\\//i.test(url)) {
+      $("modal-error").textContent = "背景图链接要以 http:// 或 https:// 开头";
+      return;
+    }
+    var bg = {
+      backgroundUrl: pendingBgImage ? "" : url,
+      imageDataUrl: pendingBgImage || (url ? "" : appSettings.imageDataUrl || ""),
       opacity: Number($("set-bg-opacity").value),
-      blur: Number($("set-bg-blur").value),
-      glass: Number($("set-glass").value)
+      blur: Number($("set-bg-blur").value)
     };
-    if (pendingBgImage) body.imageDataUrl = pendingBgImage;
-    api("/api/settings", { method: "PUT", body: body })
-      .then(function(data){
-        appSettings = data.settings;
-        pendingBgImage = null;
-        applyBackground(appSettings);
-        close(false);
-      })
-      .catch(function(e){ $("modal-error").textContent = e.message; });
+    try {
+      writeLocalBg(bg);
+    } catch (e) {
+      $("modal-error").textContent = "图片太大了，这台设备存不下，请换一张小一点的";
+      return;
+    }
+    appSettings.backgroundUrl = bg.backgroundUrl;
+    appSettings.imageDataUrl = bg.imageDataUrl;
+    appSettings.opacity = bg.opacity;
+    appSettings.blur = bg.blur;
+    pendingBgImage = null;
+    applyBackground(appSettings);
+    api("/api/settings", { method: "PUT",
+      body: { glass: Number($("set-glass").value) } })
+      .then(function(data){ appSettings.glass = data.settings.glass; })
+      .catch(function(){});
+    close(false);
   };
   $("set-change-pass").onclick = function(){
     $("modal-back").classList.add("hidden");
