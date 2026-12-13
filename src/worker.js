@@ -903,6 +903,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #chat-resize{position:absolute;left:0;top:0;width:34px;height:34px;cursor:nwse-resize;touch-action:none;z-index:2;border-top-left-radius:26px}
 #chat-resize::after{content:"";position:absolute;left:9px;top:9px;width:12px;height:12px;border-left:2.5px solid rgba(0,0,0,.28);border-top:2.5px solid rgba(0,0,0,.28);border-top-left-radius:8px}
 @media (prefers-color-scheme:dark){#chat-resize::after{border-color:rgba(255,255,255,.4)}}
+
+#chat-grip{font-size:18px;opacity:.45;cursor:move;padding:2px 2px 2px 14px}
+#chat-head{padding-left:4px}
 </style>
 </head>
 <body data-pane="list">
@@ -994,7 +997,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="chat-panel" class="hidden">
       <div id="chat-resize" title="拖动缩放"></div>
       <div id="chat-head">
-        <b>DeepSeek</b>
+        <span id="chat-grip" title="拖动移动">⠿</span><b>DeepSeek</b>
         <select id="chat-model">
           <option value="deepseek-chat">快速模式</option>
           <option value="deepseek-reasoner">深度思考（理科）</option>
@@ -2612,18 +2615,21 @@ function chatSend(){
   }
   $("chat-fab").addEventListener("click", restoreRect);
   function dragify(el, mode){
-    el.addEventListener("pointerdown", function(e){
-      if (mode === "move" && e.target.closest("button,select")) return;
-      e.preventDefault();
+    function start(e){
+      if (mode === "move" && e.target.closest && e.target.closest("button,select")) return;
+      var pt = e.touches ? e.touches[0] : e;
       var r = panel.getBoundingClientRect();
+      panel.style.position = "fixed";
       panel.style.left = r.left + "px"; panel.style.top = r.top + "px";
       panel.style.width = r.width + "px"; panel.style.height = r.height + "px";
       panel.style.right = "auto"; panel.style.bottom = "auto";
-      var sx = e.clientX, sy = e.clientY;
+      panel.style.margin = "0";
+      var sx = pt.clientX, sy = pt.clientY;
       function onMove(ev){
-        var dx = ev.clientX - sx, dy = ev.clientY - sy;
+        var p2 = ev.touches ? ev.touches[0] : ev;
+        var dx = p2.clientX - sx, dy = p2.clientY - sy;
         if (mode === "move") {
-          panel.style.left = Math.min(Math.max(r.left + dx, 4), window.innerWidth - r.width - 4) + "px";
+          panel.style.left = Math.min(Math.max(r.left + dx, 4), window.innerWidth - 80) + "px";
           panel.style.top = Math.min(Math.max(r.top + dy, 4), window.innerHeight - 60) + "px";
         } else {
           var w = Math.min(Math.max(r.width - dx, 300), window.innerWidth - 16);
@@ -2632,15 +2638,23 @@ function chatSend(){
           panel.style.left = (r.left + r.width - w) + "px";
           panel.style.top = (r.top + r.height - h) + "px";
         }
+        if (ev.cancelable) ev.preventDefault();
       }
       function onUp(){
-        document.removeEventListener("pointermove", onMove);
-        document.removeEventListener("pointerup", onUp);
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        document.removeEventListener("touchmove", onMove);
+        document.removeEventListener("touchend", onUp);
         saveRect();
       }
-      document.addEventListener("pointermove", onMove);
-      document.addEventListener("pointerup", onUp);
-    });
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+      document.addEventListener("touchmove", onMove, { passive: false });
+      document.addEventListener("touchend", onUp);
+      if (e.cancelable) e.preventDefault();
+    }
+    el.addEventListener("mousedown", start);
+    el.addEventListener("touchstart", start, { passive: false });
   }
   dragify(head, "move");
   dragify(grip, "resize");
