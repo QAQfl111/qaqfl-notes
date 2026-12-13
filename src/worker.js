@@ -2596,6 +2596,8 @@ function chatSend(){
 // drag + resize chat panel, remember rect
 (function(){
   var panel = $("chat-panel"), head = $("chat-head"), grip = $("chat-resize");
+  document.body.appendChild(panel);
+  document.body.appendChild($("chat-fab"));
   function saveRect(){
     var r = panel.getBoundingClientRect();
     try { localStorage.setItem("qaqfl-chat-rect", JSON.stringify(
