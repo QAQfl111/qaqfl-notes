@@ -960,6 +960,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   @media (prefers-color-scheme:dark){ #back-folders{color:var(--accent)} }
   #editor-inner{padding:92px 22px 110px}
   #edit-area.split{grid-template-columns:1fr}
+  .mode-btn[data-mode="split"]{display:none}
   #note-body{min-height:46dvh}
   .auth-card{padding:32px 24px 24px}
   #mobile-bar{display:flex !important}
