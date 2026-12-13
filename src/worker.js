@@ -973,6 +973,24 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   box-shadow:0 8px 24px rgba(0,0,0,.12);font-size:20px;
   display:flex;align-items:center;justify-content:center}
 body[data-pane="editor"] #mobile-bar{display:none !important}
+/* Glass concentration scales sheen + blur too: 1% is nearly clear */
+:root{--card-alpha:rgba(255,255,255,calc(var(--glass-alpha)*.94 + .02));
+  --sheen:calc(var(--glass-alpha)*.5);--sheen2:calc(var(--glass-alpha)*.12);
+  --sheen3:calc(var(--glass-alpha)*.26)}
+.top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#format-bar,#ctx-menu,
+#mobile-compose,#new-note-btn,.modal,.card,#notebook-list,.auth-card,
+.btn-ghost,.trash-btn,.ctx-item,.tool-btn,#move-select,.trash-card,
+.modal input[type="text"],.modal input[type="password"],.modal input[type="url"],
+.auth-card input{
+  background:linear-gradient(135deg,rgba(255,255,255,var(--sheen)),rgba(255,255,255,var(--sheen2)) 45%,rgba(255,255,255,var(--sheen3))),var(--glass);
+  -webkit-backdrop-filter:blur(calc(var(--glass-alpha)*18px)) saturate(190%);
+  backdrop-filter:blur(calc(var(--glass-alpha)*18px)) saturate(190%)}
+.card,#notebook-list,.auth-card,.modal{
+  background:linear-gradient(135deg,rgba(255,255,255,var(--sheen)),rgba(255,255,255,var(--sheen2)) 45%,rgba(255,255,255,var(--sheen3))),var(--card-alpha)}
+#sidebar{background:transparent;box-shadow:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (prefers-color-scheme:dark){
+  :root{--card-alpha:rgba(28,28,30,calc(var(--glass-alpha)*.94 + .02))}
+}
 /* Liquid Glass interaction (learned from iOS): thumb morphs into clear glass while dragging */
 .modal input[type="range"]{-webkit-appearance:none;appearance:none;width:100%;height:34px;
   background:transparent;border:0;box-shadow:none;cursor:pointer;--p:50%}
