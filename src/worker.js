@@ -1955,6 +1955,9 @@ function openSettings(){
     '<button class="btn-accent" id="set-save">保存</button></div>' +
     '<div class="settings-sep"></div>' +
     '<label>账号</label>' +
+    '<div id="set-passkey-list" style="font-size:14px"></div>' +
+    '<div class="settings-row" style="margin:10px 0">' +
+    '<button class="btn-ghost" id="set-add-passkey">添加通行密钥（Face ID）</button></div>' +
     '<div class="settings-row">' +
     '<button class="btn-ghost" id="set-change-pass">修改密码</button>' +
     '<button class="btn-ghost" id="set-logout">锁定 / 退出</button></div>';
