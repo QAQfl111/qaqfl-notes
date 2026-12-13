@@ -902,7 +902,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
 #editor-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
   color:var(--muted);gap:10px;padding:30px;text-align:center;font-size:14px}
 #editor-empty .big{font-size:19px;color:var(--text);font-weight:700}
-#back-btn{display:none}
+#back-btn{display:inline-flex;font-weight:700;color:var(--accent-dark)}
 
 /* modal / settings */
 #modal-back{position:fixed;inset:0;background:rgba(0,0,0,.32);display:flex;
@@ -955,7 +955,6 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   body[data-pane="list"] #list-pane{display:flex}
   body[data-pane="editor"] #editor-pane{display:flex}
   .side-title{font-size:36px}
-  #back-btn{display:inline-flex;font-size:20px;font-weight:700}
   #back-folders{display:inline-block;color:var(--accent-dark);font-size:16px;padding:0 0 10px}
   @media (prefers-color-scheme:dark){ #back-folders{color:var(--accent)} }
   #editor-inner{padding:92px 22px 48px}
@@ -1066,7 +1065,6 @@ button:active{transform:scale(.9)}
 
   <main id="editor-pane" class="card">
     <div id="toolbar">
-      <button id="back-btn" class="tool-btn" title="返回">‹</button>
       <button class="tool-btn fmt" data-fmt="bold" title="粗体"><b>B</b></button>
       <button class="tool-btn fmt" data-fmt="italic" title="斜体"><i>I</i></button>
       <button class="tool-btn fmt" data-fmt="strike" title="删除线"><s>S</s></button>
@@ -1087,6 +1085,7 @@ button:active{transform:scale(.9)}
       <button id="export-btn" class="tool-btn" title="导出 Markdown">⬇</button>
       <button id="restore-btn" class="tool-btn hidden" title="恢复这篇备忘录">↩ 恢复</button>
       <button id="delete-btn" class="tool-btn" title="删除">🗑</button>
+      <button id="back-btn" class="tool-btn" title="返回">‹ 返回</button>
     </div>
     <div id="sync-banner" class="hidden">
       <span>其他设备上有更新。</span>
@@ -1586,7 +1585,6 @@ function renderEditor(){
     (readOnly ? " · 已删除，可在最近删除中恢复" : "");
   $("pin-btn").classList.toggle("on", !!n.pinned);
   $("restore-btn").classList.toggle("hidden", !readOnly);
-  $("back-btn").style.display = readOnly ? "inline-flex" : "";
   $("delete-btn").title = readOnly ? "彻底删除" : "移到最近删除";
   var area = $("edit-area");
   area.className = mode === "split" ? "split" : "";
