@@ -891,6 +891,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #chat-input{background:rgba(255,255,255,.95)}
 #chat-model{background:rgba(255,255,255,.85)}
 @media (prefers-color-scheme:dark){#chat-panel{background:linear-gradient(165deg,rgba(44,44,52,.96),rgba(30,30,38,.92))}.chat-msg.ai{background:rgba(255,255,255,.14)}#chat-input{background:rgba(255,255,255,.16)}}
+
+#chat-panel{max-height:calc(100dvh - 36px);color:#1c1c1e}
+#chat-head{flex:none;border-bottom:1px solid rgba(0,0,0,.07);background:rgba(255,255,255,.55)}
+#chat-head b{color:#1c1c1e}
+#chat-head .tool-btn{background:rgba(255,255,255,.85);color:#1c1c1e;border:1px solid rgba(0,0,0,.06);border-radius:999px;padding:6px 12px;font-size:13px}
+#chat-model{color:#1c1c1e}
+@media (prefers-color-scheme:dark){#chat-panel{color:#f2f2f7}#chat-head{background:rgba(255,255,255,.06);border-bottom-color:rgba(255,255,255,.1)}#chat-head b{color:#f2f2f7}#chat-head .tool-btn{background:rgba(255,255,255,.14);color:#f2f2f7}#chat-model{color:#f2f2f7}}
 </style>
 </head>
 <body data-pane="list">
