@@ -217,6 +217,67 @@ check("home has topbar and settings UI",
   !home.text.includes('id="edit-folders-btn"') &&
   home.text.includes("qaqfl-notes-bg-v1"));
 
+
+// ---- WebAuthn passkey: fake authenticator (ES256, attestation none) ----
+{
+  const b64u = (buf) => Buffer.from(buf).toString("base64url");
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", kp.publicKey);
+  const x = Buffer.from(jwk.x, "base64url"), y = Buffer.from(jwk.y, "base64url");
+  const credId = crypto.getRandomValues(new Uint8Array(16));
+  const rpHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("note.example")));
+  // COSE key: {1:2, 3:-7, -1:1, -2:x, -3:y}
+  const cose = Buffer.concat([
+    Buffer.from([0xa5, 0x01, 0x02, 0x03, 0x26, 0x20, 0x01, 0x21, 0x58, 0x20]), x,
+    Buffer.from([0x22, 0x58, 0x20]), y]);
+  const authDataReg = Buffer.concat([
+    Buffer.from(rpHash), Buffer.from([0x45, 0, 0, 0, 0]),
+    Buffer.alloc(16), Buffer.from([0, credId.length]), Buffer.from(credId), cose]);
+  // attestationObject: {"fmt":"none","attStmt":{},"authData":bytes}
+  const attObj = Buffer.concat([
+    Buffer.from([0xa3, 0x63]), Buffer.from("fmt"), Buffer.from([0x64]), Buffer.from("none"),
+    Buffer.from([0x67]), Buffer.from("attStmt"), Buffer.from([0xa0]),
+    Buffer.from([0x68]), Buffer.from("authData"),
+    Buffer.from([0x59, authDataReg.length >> 8, authDataReg.length & 255]), authDataReg]);
+  let o = await call("POST", "/api/webauthn/register/options", {});
+  check("webauthn register options", o.status === 200 && !!o.data.challenge);
+  const cdReg = b64u(JSON.stringify({ type: "webauthn.create", challenge: o.data.challenge,
+    origin: "https://note.example", crossOrigin: false }));
+  let v = await call("POST", "/api/webauthn/register/verify",
+    { id: b64u(credId), label: "test", clientDataJSON: cdReg, attestationObject: b64u(attObj) });
+  check("webauthn register verify", v.status === 200 && v.data.credentials.length === 1);
+  let me = await call("GET", "/api/me", null, false);
+  check("me hasPasskey", me.data.hasPasskey === true);
+  // login with assertion
+  o = await call("POST", "/api/webauthn/login/options", {}, false);
+  check("webauthn login options", o.status === 200 && o.data.allowCredentials.length === 1);
+  const cdGet = Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: o.data.challenge,
+    origin: "https://note.example", crossOrigin: false }));
+  const authDataGet = Buffer.concat([Buffer.from(rpHash), Buffer.from([0x05, 0, 0, 0, 1])]);
+  const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", cdGet));
+  const signed = Buffer.concat([authDataGet, Buffer.from(clientHash)]);
+  const rawSig = new Uint8Array(await crypto.subtle.sign(
+    { name: "ECDSA", hash: "SHA-256" }, kp.privateKey, signed));
+  const derInt = (b) => { let v = Buffer.from(b); while (v.length > 1 && v[0] === 0) v = v.slice(1);
+    if (v[0] & 0x80) v = Buffer.concat([Buffer.from([0]), v]);
+    return Buffer.concat([Buffer.from([0x02, v.length]), v]); };
+  const derBody = Buffer.concat([derInt(rawSig.slice(0, 32)), derInt(rawSig.slice(32))]);
+  const derSig = Buffer.concat([Buffer.from([0x30, derBody.length]), derBody]);
+  cookie = "";
+  v = await call("POST", "/api/webauthn/login/verify",
+    { id: b64u(credId), clientDataJSON: b64u(cdGet),
+      authenticatorData: b64u(authDataGet), signature: b64u(derSig) }, false);
+  check("webauthn login verify", v.status === 200 && !!v.data.state && cookie.startsWith("session="));
+  // replay same challenge must fail
+  v = await call("POST", "/api/webauthn/login/verify",
+    { id: b64u(credId), clientDataJSON: b64u(cdGet),
+      authenticatorData: b64u(authDataGet), signature: b64u(derSig) }, false);
+  check("webauthn challenge replay rejected", v.status === 401);
+  // delete credential
+  v = await call("DELETE", "/api/webauthn/credentials", { id: b64u(credId) });
+  check("webauthn credential deleted", v.status === 200 && v.data.credentials.length === 0);
+}
+
 // logout
 r = await call("POST", "/api/logout", {});
 check("logout ok", r.status === 200);

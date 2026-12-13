@@ -263,6 +263,70 @@ async function rateLimitClear(env, key) {
   await env.NOTES.delete(key);
 }
 
+
+// ---- WebAuthn (passkey) ----
+const WA_KEY = "config:webauthn";
+async function waLoad(env){ const raw=await env.NOTES.get(WA_KEY); return raw?JSON.parse(raw):{credentials:[]}; }
+async function waSave(env,d){ await env.NOTES.put(WA_KEY,JSON.stringify(d)); }
+async function waChallenge(env,type){
+  const c=crypto.getRandomValues(new Uint8Array(32));
+  const key="wa:chal:"+b64url(await sha256(b64url(c)));
+  await env.NOTES.put(key,JSON.stringify({type,exp:Date.now()+300000}),{expirationTtl:300});
+  return b64url(c);
+}
+async function waConsumeChallenge(env,challenge,type){
+  const key="wa:chal:"+b64url(await sha256(String(challenge||"")));
+  const raw=await env.NOTES.get(key);
+  if(!raw) return false;
+  await env.NOTES.delete(key);
+  try{ const r=JSON.parse(raw); return r.type===type&&r.exp>Date.now(); }catch{ return false; }
+}
+function cborDecode(bytes){
+  let pos=0;
+  function read(n){ let v=0; for(let i=0;i<n;i++) v=v*256+bytes[pos++]; return v; }
+  function item(){
+    const ib=bytes[pos++], major=ib>>5; let ai=ib&31, len;
+    if(ai<24) len=ai; else if(ai===24) len=read(1); else if(ai===25) len=read(2);
+    else if(ai===26) len=read(4); else if(ai===27) len=read(8); else throw new Error("cbor");
+    if(major===0) return len;
+    if(major===1) return -1-len;
+    if(major===2){ const v=bytes.slice(pos,pos+len); pos+=len; return v; }
+    if(major===3){ const v=dec.decode(bytes.slice(pos,pos+len)); pos+=len; return v; }
+    if(major===4){ const a=[]; for(let i=0;i<len;i++) a.push(item()); return a; }
+    if(major===5){ const m=new Map(); for(let i=0;i<len;i++){ const k=item(); m.set(k,item()); } return m; }
+    if(major===7){ if(ai===20) return false; if(ai===21) return true; if(ai===22) return null; return len; }
+    throw new Error("cbor");
+  }
+  return item();
+}
+function waParseClientData(b64,expectType,origin){
+  let cd; try{ cd=JSON.parse(dec.decode(unb64url(b64))); }catch{ return null; }
+  if(cd.type!==expectType||cd.origin!==origin) return null;
+  return cd;
+}
+async function waCheckAuthData(authData,rpId){
+  if(authData.length<37) return null;
+  const hash=await sha256(rpId);
+  if(!timingSafeEqual(authData.slice(0,32),hash)) return null;
+  const flags=authData[32];
+  if(!(flags&1)) return null;
+  const counter=(authData[33]<<24)|(authData[34]<<16)|(authData[35]<<8)|authData[36];
+  return {flags,counter:counter>>>0};
+}
+function derToRaw(sig){
+  if(sig[0]!==0x30) return null;
+  let pos=2; if(sig[1]&0x80) pos=2+(sig[1]&0x7f);
+  const out=new Uint8Array(64);
+  for(const off of [0,32]){
+    if(sig[pos]!==0x02) return null;
+    const len=sig[pos+1]; let v=sig.slice(pos+2,pos+2+len); pos+=2+len;
+    while(v.length>32&&v[0]===0) v=v.slice(1);
+    if(v.length>32) return null;
+    out.set(v,off+32-v.length);
+  }
+  return out;
+}
+
 async function handleFetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -296,7 +360,8 @@ async function handleFetch(request, env) {
       const authed = passRecord
         ? await verifySession(env, getCookie(request, "session"), passRecord.version || 1)
         : false;
-      return json({ authenticated: authed, needsSetup: !passRecord });
+      const wa = passRecord ? await waLoad(env) : { credentials: [] };
+      return json({ authenticated: authed, needsSetup: !passRecord, hasPasskey: wa.credentials.length > 0 });
     }
 
     if (path === "/api/setup" && request.method === "POST") {
@@ -339,6 +404,50 @@ async function handleFetch(request, env) {
       return json({ ok: true, state: publicState(data) }, 200, { "Set-Cookie": sessionCookie(token) });
     }
 
+
+    if (path === "/api/webauthn/login/options" && request.method === "POST") {
+      if (!passRecord) return err("还没有设置密码", 409);
+      const wa = await waLoad(env);
+      if (!wa.credentials.length) return err("还没有添加通行密钥，先用密码登录后在设置里添加", 404);
+      const challenge = await waChallenge(env, "login");
+      return json({ challenge, rpId: url.hostname, timeout: 120000,
+        allowCredentials: wa.credentials.map(c => ({ type: "public-key", id: c.id })),
+        userVerification: "preferred" });
+    }
+    if (path === "/api/webauthn/login/verify" && request.method === "POST") {
+      if (!passRecord || !env.SESSION_SECRET) return err("服务器尚未完成配置", 500);
+      const rl = await rateLimitCheck(env, request);
+      if (rl.locked) return err("尝试次数太多，请 5 分钟后再试", 429);
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      const fail = async () => { await rateLimitFail(env, rl.key, rl.count); return err("通行密钥验证失败", 401); };
+      const cd = waParseClientData(String(body.clientDataJSON || ""), "webauthn.get", url.origin);
+      if (!cd || !(await waConsumeChallenge(env, cd.challenge, "login"))) return fail();
+      const wa = await waLoad(env);
+      const cred = wa.credentials.find(c => c.id === body.id);
+      if (!cred) return fail();
+      let authData, sig;
+      try { authData = unb64url(String(body.authenticatorData || "")); sig = unb64url(String(body.signature || "")); }
+      catch { return fail(); }
+      const ad = await waCheckAuthData(authData, url.hostname);
+      if (!ad) return fail();
+      const raw = derToRaw(sig);
+      if (!raw) return fail();
+      const key = await crypto.subtle.importKey("jwk",
+        { kty: "EC", crv: "P-256", x: cred.x, y: cred.y }, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      const clientHash = await crypto.subtle.digest("SHA-256", unb64url(String(body.clientDataJSON)));
+      const signed = new Uint8Array(authData.length + 32);
+      signed.set(authData); signed.set(new Uint8Array(clientHash), authData.length);
+      const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw, signed);
+      if (!ok) return fail();
+      cred.counter = ad.counter; cred.lastUsedAt = Date.now();
+      await waSave(env, wa);
+      await rateLimitClear(env, rl.key);
+      const token = await signSession(env, passRecord.version || 1);
+      const data = (await loadData(env)) || seedData();
+      return json({ ok: true, state: publicState(data) }, 200, { "Set-Cookie": sessionCookie(token) });
+    }
+
     if (path === "/api/logout" && request.method === "POST") {
       return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
     }
@@ -347,6 +456,58 @@ async function handleFetch(request, env) {
     if (!passRecord) return err("还没有设置密码", 409);
     const authed = await verifySession(env, getCookie(request, "session"), passRecord.version || 1);
     if (!authed) return err("请先登录", 401);
+
+
+    if (path === "/api/webauthn/register/options" && request.method === "POST") {
+      const wa = await waLoad(env);
+      const challenge = await waChallenge(env, "register");
+      return json({ challenge, rp: { id: url.hostname, name: "备忘录" },
+        user: { id: b64url(enc.encode("owner")), name: "owner", displayName: "备忘录" },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+        timeout: 120000, attestation: "none",
+        excludeCredentials: wa.credentials.map(c => ({ type: "public-key", id: c.id })),
+        authenticatorSelection: { residentKey: "preferred", userVerification: "preferred" } });
+    }
+    if (path === "/api/webauthn/register/verify" && request.method === "POST") {
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      const cd = waParseClientData(String(body.clientDataJSON || ""), "webauthn.create", url.origin);
+      if (!cd || !(await waConsumeChallenge(env, cd.challenge, "register")))
+        return err("通行密钥验证失败，请重试", 401);
+      let att;
+      try { att = cborDecode(unb64url(String(body.attestationObject || ""))); } catch { return err("通行密钥数据不对", 400); }
+      const authData = att.get("authData");
+      if (!authData) return err("通行密钥数据不对", 400);
+      const ad = await waCheckAuthData(authData, url.hostname);
+      if (!ad || !(ad.flags & 64)) return err("通行密钥验证失败", 401);
+      const credIdLen = (authData[53] << 8) | authData[54];
+      const credId = b64url(authData.slice(55, 55 + credIdLen));
+      let cose;
+      try { cose = cborDecode(authData.slice(55 + credIdLen)); } catch { return err("通行密钥数据不对", 400); }
+      if (cose.get(3) !== -7 || cose.get(-1) !== 1) return err("不支持的通行密钥类型", 400);
+      const wa = await waLoad(env);
+      if (!wa.credentials.some(c => c.id === credId)) {
+        wa.credentials.push({ id: credId, x: b64url(cose.get(-2)), y: b64url(cose.get(-3)),
+          counter: ad.counter, createdAt: Date.now(), lastUsedAt: 0,
+          label: String(body.label || "通行密钥").slice(0, 40) });
+        await waSave(env, wa);
+      }
+      return json({ ok: true, credentials: wa.credentials.map(c =>
+        ({ id: c.id, label: c.label, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt })) });
+    }
+    if (path === "/api/webauthn/credentials" && request.method === "GET") {
+      const wa = await waLoad(env);
+      return json({ credentials: wa.credentials.map(c =>
+        ({ id: c.id, label: c.label, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt })) });
+    }
+    if (path === "/api/webauthn/credentials" && request.method === "DELETE") {
+      const body = await readJson(request);
+      const wa = await waLoad(env);
+      wa.credentials = wa.credentials.filter(c => c.id !== (body && body.id));
+      await waSave(env, wa);
+      return json({ ok: true, credentials: wa.credentials.map(c =>
+        ({ id: c.id, label: c.label, createdAt: c.createdAt, lastUsedAt: c.lastUsedAt })) });
+    }
 
     if (path === "/api/change-password" && request.method === "POST") {
       const body = await readJson(request);
@@ -595,6 +756,7 @@ const HTML = `<!DOCTYPE html>
       <input id="auth-password2" type="password" placeholder="再输入一次新密码" autocomplete="new-password">
     </div>
     <button id="auth-btn" class="btn-primary">解锁</button>
+    <button id="auth-passkey" class="btn-ghost hidden" style="width:100%;height:48px;border-radius:999px;margin-top:12px;font-size:16px;font-weight:600">使用通行密钥解锁</button>
     <p id="auth-error" class="auth-error"></p>
   </div>
 </div>
@@ -698,6 +860,7 @@ var selectedId = null;
 var mode = window.innerWidth > 820 ? "split" : "edit";
 var dirty = false, saving = false, saveTimer = null, lastInputAt = 0;
 var needsSetup = false;
+var hasPasskey = false;
 
 function $(id){ return document.getElementById(id); }
 function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
@@ -1695,7 +1858,10 @@ function openSettings(){
     '<button class="btn-accent" id="set-save">保存</button></div>' +
     '<div class="settings-sep"></div>' +
     '<label>账号</label>' +
+    '<div id="set-passkey-list"></div>' +
     '<div class="settings-row">' +
+    '<button class="btn-ghost" id="set-add-passkey">添加通行密钥</button></div>' +
+    '<div class="settings-row" style="margin-top:10px">' +
     '<button class="btn-ghost" id="set-change-pass">修改密码</button>' +
     '<button class="btn-ghost" id="set-logout">锁定 / 退出</button></div>';
   $("modal-back").classList.remove("hidden");
@@ -1837,6 +2003,8 @@ function openSettings(){
     applyGlass(appSettings.glass);
     openChangePassword();
   };
+  $("set-add-passkey").onclick = addPasskey;
+  refreshPasskeys();
   $("set-logout").onclick = function(){
     $("modal-back").classList.add("hidden");
     doLogout();
@@ -1864,6 +2032,7 @@ function showAuth(){
     ? "第一次访问：输入设置码，并为这个备忘录设置一个访问密码（至少 8 位）。以后在任何设备打开，都用这个密码解锁。"
     : "输入密码继续";
   $("auth-btn").textContent = needsSetup ? "设置并进入" : "解锁";
+  $("auth-passkey").classList.toggle("hidden", needsSetup || !hasPasskey || !window.PublicKeyCredential);
   $("auth-password").placeholder = needsSetup ? "新密码（至少 8 位）" : "密码";
   setTimeout(function(){
     (needsSetup ? $("setup-code") : $("auth-password")).focus();
@@ -2065,8 +2234,96 @@ window.addEventListener("beforeunload", function(){
 });
 setInterval(pollSync, 20000);
 
+
+// ---- Passkey (WebAuthn) ----
+function b64uToBuf(str){
+  var b = atob(str.replace(/-/g, "+").replace(/_/g, "/"));
+  var out = new Uint8Array(b.length);
+  for (var i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+  return out.buffer;
+}
+function bufToB64u(buf){
+  var bytes = new Uint8Array(buf), s = "";
+  for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+}
+function passkeyLogin(){
+  $("auth-error").textContent = "";
+  api("/api/webauthn/login/options", { method: "POST", body: {} }).then(function(opts){
+    return navigator.credentials.get({ publicKey: {
+      challenge: b64uToBuf(opts.challenge), rpId: opts.rpId, timeout: opts.timeout,
+      userVerification: opts.userVerification,
+      allowCredentials: opts.allowCredentials.map(function(c){
+        return { type: "public-key", id: b64uToBuf(c.id) }; })
+    }});
+  }).then(function(cred){
+    return api("/api/webauthn/login/verify", { method: "POST", body: {
+      id: cred.id,
+      clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+      authenticatorData: bufToB64u(cred.response.authenticatorData),
+      signature: bufToB64u(cred.response.signature)
+    }});
+  }).then(function(data){ enterApp(data.state); })
+  .catch(function(e){
+    $("auth-error").textContent = e && e.name === "NotAllowedError"
+      ? "已取消，或这台设备上没有可用的通行密钥" : (e.message || "通行密钥登录失败");
+  });
+}
+$("auth-passkey").addEventListener("click", passkeyLogin);
+function refreshPasskeys(){
+  var list = $("set-passkey-list");
+  if (!list) return;
+  api("/api/webauthn/credentials").then(function(data){
+    if (!data.credentials.length) {
+      list.innerHTML = '<p style="margin:6px 0">还没有通行密钥。添加后，登录时可以用指纹 / 面容 / 设备密码解锁，不用输密码。</p>';
+      return;
+    }
+    list.innerHTML = data.credentials.map(function(c){
+      var d = new Date(c.createdAt);
+      return '<div class="settings-row" style="justify-content:space-between;margin:6px 0">' +
+        '<span>🔑 ' + esc(c.label || "通行密钥") + ' <span style="color:var(--muted);font-size:12px">' +
+        d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate() + '</span></span>' +
+        '<button class="btn-ghost" data-del-passkey="' + esc(c.id) + '">删除</button></div>';
+    }).join("");
+    list.querySelectorAll("[data-del-passkey]").forEach(function(btn){
+      btn.onclick = function(){
+        api("/api/webauthn/credentials", { method: "DELETE", body: { id: btn.getAttribute("data-del-passkey") } })
+          .then(refreshPasskeys).catch(function(e){ $("modal-error").textContent = e.message; });
+      };
+    });
+  }).catch(function(){});
+}
+function addPasskey(){
+  if (!window.PublicKeyCredential) { $("modal-error").textContent = "这个浏览器不支持通行密钥"; return; }
+  $("modal-error").textContent = "";
+  api("/api/webauthn/register/options", { method: "POST", body: {} }).then(function(opts){
+    return navigator.credentials.create({ publicKey: {
+      challenge: b64uToBuf(opts.challenge), rp: opts.rp,
+      user: { id: b64uToBuf(opts.user.id), name: opts.user.name, displayName: opts.user.displayName },
+      pubKeyCredParams: opts.pubKeyCredParams, timeout: opts.timeout, attestation: opts.attestation,
+      excludeCredentials: opts.excludeCredentials.map(function(c){
+        return { type: "public-key", id: b64uToBuf(c.id) }; }),
+      authenticatorSelection: opts.authenticatorSelection
+    }});
+  }).then(function(cred){
+    var label = /iPhone|iPad/.test(navigator.userAgent) ? "iPhone / iPad" :
+      /Android/.test(navigator.userAgent) ? "Android" :
+      /Mac/.test(navigator.userAgent) ? "Mac" : /Windows/.test(navigator.userAgent) ? "Windows" : "通行密钥";
+    return api("/api/webauthn/register/verify", { method: "POST", body: {
+      id: cred.id, label: label,
+      clientDataJSON: bufToB64u(cred.response.clientDataJSON),
+      attestationObject: bufToB64u(cred.response.attestationObject)
+    }});
+  }).then(function(){ hasPasskey = true; refreshPasskeys(); })
+  .catch(function(e){
+    $("modal-error").textContent = e && e.name === "NotAllowedError"
+      ? "已取消，或这台设备已经添加过通行密钥" : (e.message || "添加失败");
+  });
+}
+
 api("/api/me").then(function(me){
   needsSetup = me.needsSetup;
+  hasPasskey = !!me.hasPasskey;
   if (me.authenticated) {
     return api("/api/state").then(function(data){ enterApp(data.state); });
   }
