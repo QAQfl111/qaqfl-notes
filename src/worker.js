@@ -885,6 +885,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 #chat-send:disabled{opacity:.5}
 @media (prefers-color-scheme:dark){#chat-panel{background:linear-gradient(165deg,rgba(44,44,52,calc(var(--glass-alpha)*.94)),rgba(30,30,38,calc(var(--glass-alpha)*.85)));border-color:rgba(255,255,255,.16)}#chat-model,#chat-input{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.14)}.chat-msg.ai{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.14)}}
 @media (max-width:760px){#chat-fab{right:16px;bottom:104px}#chat-panel{right:12px;bottom:12px}}
+
+#chat-panel{background:linear-gradient(165deg,rgba(255,255,255,.94),rgba(250,250,252,.88))}
+.chat-msg.ai{background:rgba(255,255,255,.92)}
+#chat-input{background:rgba(255,255,255,.95)}
+#chat-model{background:rgba(255,255,255,.85)}
+@media (prefers-color-scheme:dark){#chat-panel{background:linear-gradient(165deg,rgba(44,44,52,.96),rgba(30,30,38,.92))}.chat-msg.ai{background:rgba(255,255,255,.14)}#chat-input{background:rgba(255,255,255,.16)}}
 </style>
 </head>
 <body data-pane="list">
