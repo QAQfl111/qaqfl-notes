@@ -624,7 +624,8 @@ body.has-bg .auth-card{background:var(--card-alpha); backdrop-filter:blur(18px)}
   box-shadow:0 4px 16px rgba(0,0,0,.06); border-radius:999px;padding:0 16px;height:44px;color:var(--muted)}
 .search-box input{border:0;background:none;outline:none;flex:1;font-size:16px;min-width:0;color:var(--text)}
 #main-grid{flex:1; min-height:0; width:100%; max-width:1460px; margin:0 auto;
-  display:grid; grid-template-columns:280px 330px 1fr; gap:16px; padding:10px 18px 18px}
+  display:grid; grid-template-columns:350px 1fr; gap:16px; padding:10px 18px 18px}
+#list-pane{display:none !important}
 .card{background:var(--card); border-radius:26px; box-shadow:var(--shadow);
   display:flex; flex-direction:column; min-height:0; min-width:0; overflow:hidden}
 body.has-bg .card{background:var(--card-alpha); backdrop-filter:blur(18px)}
@@ -633,7 +634,7 @@ body.has-bg .card{background:var(--card-alpha); backdrop-filter:blur(18px)}
 #sidebar{padding:22px 16px 14px; background:transparent; box-shadow:none; overflow:visible}
 body.has-bg #sidebar{background:transparent; backdrop-filter:none}
 .side-title{font-size:32px;font-weight:800;letter-spacing:.5px;padding:2px 6px 16px}
-#notebook-list{overflow-y:auto;flex:0 1 auto;min-height:0;background:var(--card);
+#notebook-list{overflow-y:auto;flex:1;min-height:0;background:var(--card);
   border-radius:26px;box-shadow:var(--shadow);padding:6px 0;align-content:start}
 body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18px)}
 .nb-item{display:flex;align-items:center;gap:13px;flex-wrap:nowrap;width:calc(100% - 28px);text-align:left;
@@ -645,7 +646,25 @@ body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18
 .nb-item .nb-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nb-item .nb-count,.nb-item .nb-chevron,.nb-item .nb-actions{flex:none}
 .nb-item .nb-count{color:var(--muted);font-size:15px}
-.nb-item .nb-chevron{color:#c7c7cc;font-size:17px;font-weight:600}
+.nb-item .nb-chevron{color:#c7c7cc;font-size:17px;font-weight:600;transition:transform .18s}
+.nb-item.open .nb-chevron{transform:rotate(90deg)}
+.nb-item{cursor:pointer}
+.tree-notes{margin:2px 10px 8px 34px;border-left:1px solid var(--border);padding-left:8px}
+.tree-note{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:14px;cursor:pointer}
+.tree-note:hover{background:var(--hover)}
+.tree-note.active{background:var(--selected)}
+.tree-note-icon{font-size:15px;line-height:1.5;flex:none}
+.tree-note-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.tree-note-title{font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree-note-meta{color:var(--muted);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tree-empty{color:var(--muted);font-size:13px;padding:8px 10px}
+#ctx-menu{position:fixed;z-index:80;width:210px;padding:6px;border-radius:16px;
+  background:var(--glass);backdrop-filter:blur(22px);border:1px solid var(--glass-border);
+  box-shadow:0 16px 44px rgba(0,0,0,.2)}
+.ctx-item{display:flex;width:100%;align-items:center;height:44px;padding:0 14px;
+  border-radius:11px;font-size:15px;text-align:left}
+.ctx-item:hover{background:var(--hover)}
+.ctx-item.danger{color:var(--danger)}
 .nb-item .nb-actions{display:none;gap:2px}
 @media (hover:hover){ .nb-item:hover .nb-actions{display:flex} }
 body.editing-folders .nb-item .nb-actions{display:flex}
@@ -787,7 +806,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
 .upload-btn:active{transform:scale(.98)}
 .upload-status{color:var(--muted);font-size:13px;margin:8px 0 0;min-height:16px;text-align:center}
 
-@media (max-width:1080px){ #main-grid{grid-template-columns:240px 290px 1fr} }
+@media (max-width:1080px){ #main-grid{grid-template-columns:300px 1fr} }
 @media (max-width:820px){
   #topbar{padding:8px 16px 2px;gap:10px;height:58px}
   .brand{display:none}
@@ -797,7 +816,7 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   #main-grid{grid-template-columns:1fr;padding:4px 16px 96px;gap:0}
   #sidebar{padding:10px 0 0}
   .side-title{padding:6px 4px 18px}
-  #notebook-list{border-radius:28px;padding:4px 0}
+  #notebook-list{border-radius:28px;padding:4px 0;flex:0 1 auto;max-height:100%}
   .nb-item{padding:16px 2px;font-size:17px}
   .side-foot{padding-top:16px}
   .side-foot button{height:50px;font-size:16px}
@@ -935,6 +954,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
   </div>
 </div>
 
+<div id="ctx-menu" class="hidden"></div>
 <div id="modal-back" class="hidden"><div class="modal" id="modal-box"></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
@@ -1024,6 +1044,24 @@ function setSaveStatus(t){ $("save-status").textContent = t; }
 
 var folderSvg = '<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 var trashSvg = '<svg width="27" height="27" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m3 0-1 13a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1L6 7m4 4v6m4-6v6"/></svg>';
+var expandedViews = { all: true };
+function notesForView(id){
+  var q = $("search").value.trim().toLowerCase();
+  var list = state.notes.filter(function(n){
+    if (id === "trash") { if (!n.deletedAt) return false; }
+    else {
+      if (n.deletedAt) return false;
+      if (id !== "all" && n.notebookId !== id) return false;
+    }
+    if (q && (noteTitle(n) + " " + (n.body || "")).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  list.sort(function(a, b){
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    return new Date(b.updatedAt) - new Date(a.updatedAt);
+  });
+  return list;
+}
 function renderSidebar(){
   var counts = { all: 0, trash: 0 };
   state.notebooks.forEach(function(nb){ counts[nb.id] = 0; });
@@ -1031,21 +1069,40 @@ function renderSidebar(){
     if (n.deletedAt) counts.trash++;
     else { counts.all++; if (counts[n.notebookId] != null) counts[n.notebookId]++; }
   });
+  var searching = !!$("search").value.trim();
   var html = "";
-  html += nbItem("all", "全部备忘录", counts.all, false);
+  html += treeFolder("all", "全部备忘录", counts.all, false, searching);
   state.notebooks.forEach(function(nb){
-    html += nbItem(nb.id, nb.name, counts[nb.id] || 0, true);
+    html += treeFolder(nb.id, nb.name, counts[nb.id] || 0, true, searching);
   });
-  html += nbItem("trash", "最近删除", counts.trash, false);
+  html += treeFolder("trash", "最近删除", counts.trash, false, searching);
   $("notebook-list").innerHTML = html;
-  var items = $("notebook-list").querySelectorAll(".nb-item");
-  items.forEach(function(el){
+  $("notebook-list").querySelectorAll(".nb-item").forEach(function(el){
     el.addEventListener("click", function(e){
       if (e.target.closest(".nb-actions")) return;
-      view = el.getAttribute("data-view");
-      selectedId = null;
-      renderAll();
-      setPane("list");
+      var id = el.getAttribute("data-view");
+      view = id;
+      expandedViews[id] = !expandedViews[id];
+      renderSidebar();
+    });
+    el.addEventListener("contextmenu", function(e){
+      e.preventDefault();
+      folderMenu(el.getAttribute("data-view"), e.clientX, e.clientY);
+    });
+    addLongPress(el, function(x, y){
+      folderMenu(el.getAttribute("data-view"), x, y);
+    });
+  });
+  $("notebook-list").querySelectorAll(".tree-note").forEach(function(el){
+    el.addEventListener("click", function(){
+      selectNote(el.getAttribute("data-id"));
+    });
+    el.addEventListener("contextmenu", function(e){
+      e.preventDefault();
+      noteMenu(el.getAttribute("data-id"), e.clientX, e.clientY);
+    });
+    addLongPress(el, function(x, y){
+      noteMenu(el.getAttribute("data-id"), x, y);
     });
   });
   $("notebook-list").querySelectorAll("[data-act]").forEach(function(btn){
@@ -1064,20 +1121,178 @@ function renderSidebar(){
   }).join("");
   if (cur) sel.value = cur.notebookId;
 }
-function nbItem(id, name, count, editable){
+function treeFolder(id, name, count, editable, searching){
+  var notes = notesForView(id);
+  var open = searching ? notes.length > 0 : !!expandedViews[id];
   var actions = "";
   if (editable) {
     actions = '<span class="nb-actions">' +
       '<button class="icon-btn" data-act="rename" data-id="' + esc(id) + '" title="重命名">✎</button>' +
       (id !== "default"
-        ? '<button class="icon-btn" data-act="delete" data-id="' + esc(id) + '" title="删除记事本">✕</button>'
+        ? '<button class="icon-btn" data-act="delete" data-id="' + esc(id) + '" title="删除文件夹">✕</button>'
         : "") +
       "</span>";
   }
-  return '<button class="nb-item' + (view === id ? " active" : "") + '" data-view="' + esc(id) + '">' +
+  var html = '<div class="nb-item' + (view === id ? " active" : "") + (open ? " open" : "") +
+    '" data-view="' + esc(id) + '" role="button">' +
     '<span class="nb-icon">' + (id === "trash" ? trashSvg : folderSvg) + "</span>" +
     '<span class="nb-name">' + esc(name) + "</span>" + actions +
-    '<span class="nb-count">' + count + '</span><span class="nb-chevron">›</span></button>';
+    '<span class="nb-count">' + count + '</span><span class="nb-chevron">›</span></div>';
+  if (open) {
+    html += '<div class="tree-notes">';
+    if (!notes.length) {
+      html += '<div class="tree-empty">' +
+        (id === "trash" ? "最近删除里没有备忘录" : "这里还没有备忘录") + "</div>";
+    } else {
+      html += notes.map(function(n){
+        return '<div class="tree-note' + (n.id === selectedId ? " active" : "") +
+          '" data-id="' + esc(n.id) + '" role="button">' +
+          '<span class="tree-note-icon">📄</span>' +
+          '<span class="tree-note-main"><span class="tree-note-title">' +
+          (n.pinned ? '<span class="pin-mark">📌</span>' : "") + esc(noteTitle(n)) +
+          '</span><span class="tree-note-meta">' + esc(fmtDate(n.updatedAt)) + "　" +
+          esc(notePreview(n)) + "</span></span></div>";
+      }).join("");
+    }
+    html += "</div>";
+  }
+  return html;
+}
+function addLongPress(el, fn){
+  var timer = null, sx = 0, sy = 0;
+  el.addEventListener("touchstart", function(e){
+    var t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    timer = setTimeout(function(){ fn(sx, sy); }, 550);
+  }, { passive: true });
+  ["touchend", "touchmove", "touchcancel"].forEach(function(ev){
+    el.addEventListener(ev, function(){ clearTimeout(timer); }, { passive: true });
+  });
+}
+function showCtxMenu(x, y, items){
+  var menu = $("ctx-menu");
+  menu.innerHTML = items.map(function(it, i){
+    return '<button class="ctx-item' + (it.danger ? " danger" : "") +
+      '" data-i="' + i + '">' + esc(it.label) + "</button>";
+  }).join("");
+  menu.classList.remove("hidden");
+  var w = 210, h = items.length * 44 + 12;
+  menu.style.left = Math.min(x, window.innerWidth - w - 10) + "px";
+  menu.style.top = Math.min(y, window.innerHeight - h - 10) + "px";
+  menu.querySelectorAll(".ctx-item").forEach(function(btn){
+    btn.addEventListener("click", function(){
+      hideCtxMenu();
+      items[Number(btn.getAttribute("data-i"))].fn();
+    });
+  });
+}
+function hideCtxMenu(){ $("ctx-menu").classList.add("hidden"); }
+document.addEventListener("click", function(e){
+  if (!e.target.closest("#ctx-menu")) hideCtxMenu();
+});
+document.addEventListener("keydown", function(e){
+  if (e.key === "Escape") hideCtxMenu();
+});
+function noteMenu(id, x, y){
+  var n = state.notes.find(function(v){ return v.id === id; });
+  if (!n) return;
+  if (n.deletedAt) {
+    showCtxMenu(x, y, [
+      { label: "打开", fn: function(){ selectNote(id); } },
+      { label: "恢复", fn: function(){ restoreNote(n); } },
+      { label: "彻底删除", danger: true, fn: function(){ permanentDeleteNote(n); } }
+    ]);
+    return;
+  }
+  showCtxMenu(x, y, [
+    { label: "打开", fn: function(){ selectNote(id); } },
+    { label: n.pinned ? "取消置顶" : "置顶", fn: function(){ togglePin(n); } },
+    { label: "重命名", fn: function(){ renameNote(n); } },
+    { label: "删除", danger: true, fn: function(){ trashNote(n); } }
+  ]);
+}
+function folderMenu(id, x, y){
+  var nb = state.notebooks.find(function(v){ return v.id === id; });
+  var items = [];
+  if (id !== "trash") {
+    items.push({ label: "新建备忘录", fn: function(){
+      view = id; expandedViews[id] = true; newNote();
+    }});
+  }
+  if (nb) {
+    items.push({ label: "重命名", fn: function(){ renameNotebook(nb); } });
+    if (id !== "default") {
+      items.push({ label: "删除文件夹", danger: true,
+        fn: function(){ deleteNotebook(nb); } });
+    }
+  }
+  if (items.length) showCtxMenu(x, y, items);
+}
+function togglePin(n){
+  api("/api/notes/" + encodeURIComponent(n.id),
+    { method: "PATCH", body: { pinned: !n.pinned } })
+    .then(function(data){
+      state.rev = data.rev;
+      n.pinned = data.note.pinned;
+      renderAll();
+    }).catch(function(e){ showModal("操作失败", e.message); });
+}
+function renameNote(n){
+  showModal("重命名备忘录", "", {
+    okText: "保存",
+    fields: [{ placeholder: "标题", value: n.title || "" }],
+    onOk: function(values){
+      var title = values[0].trim();
+      return api("/api/notes/" + encodeURIComponent(n.id),
+        { method: "PATCH", body: { title: title } })
+        .then(function(data){
+          state.rev = data.rev;
+          n.title = data.note.title;
+          n.updatedAt = data.note.updatedAt;
+          renderAll();
+        });
+    }
+  });
+}
+function trashNote(n){
+  showModal("删除备忘录", "这篇备忘录会移到「最近删除」，之后可以恢复。", {
+    okText: "删除", danger: true,
+    onOk: function(){
+      return flushSave().then(function(){
+        return api("/api/notes/" + encodeURIComponent(n.id),
+          { method: "PATCH", body: { deleted: true } });
+      }).then(function(data){
+        state.rev = data.rev;
+        var i = state.notes.findIndex(function(v){ return v.id === n.id; });
+        if (i >= 0) state.notes[i] = data.note;
+        if (selectedId === n.id) selectedId = null;
+        renderAll();
+      });
+    }
+  });
+}
+function restoreNote(n){
+  api("/api/notes/" + encodeURIComponent(n.id),
+    { method: "PATCH", body: { deleted: false } })
+    .then(function(data){
+      state.rev = data.rev;
+      var i = state.notes.findIndex(function(v){ return v.id === n.id; });
+      if (i >= 0) state.notes[i] = data.note;
+      renderAll();
+    }).catch(function(e){ showModal("操作失败", e.message); });
+}
+function permanentDeleteNote(n){
+  showModal("彻底删除", "这篇备忘录会被永久删除，无法恢复。", {
+    okText: "彻底删除", danger: true,
+    onOk: function(){
+      return api("/api/notes/" + encodeURIComponent(n.id), { method: "DELETE" })
+        .then(function(data){
+          state.rev = data.rev;
+          state.notes = state.notes.filter(function(v){ return v.id !== n.id; });
+          if (selectedId === n.id) selectedId = null;
+          renderAll();
+        });
+    }
+  });
 }
 function renderList(){
   var title = "全部备忘录";
@@ -1140,7 +1355,7 @@ function renderSidebarMoveOnly(){
   var cur = currentNote();
   if (cur) $("move-select").value = cur.notebookId;
 }
-function renderAll(){ renderSidebar(); renderList(); renderEditor(); }
+function renderAll(){ renderSidebar(); renderEditor(); }
 
 // === Luogu render start ===
 var markedReady = false;
@@ -1418,6 +1633,8 @@ function newNote(){
     state.rev = data.rev;
     state.notes.push(data.note);
     if (view === "trash") view = "all";
+    expandedViews[notebookId] = true;
+    if (view === "all") expandedViews.all = true;
     selectedId = data.note.id;
     renderAll();
     setPane("editor");
@@ -1467,7 +1684,7 @@ function newNotebook(){
           state.rev = data.rev;
           state.notebooks.push(data.notebook);
           view = data.notebook.id; selectedId = null;
-          renderAll(); setPane("list");
+          renderAll(); setPane("folders");
         });
     }
   });
@@ -1721,7 +1938,7 @@ function openSettings(){
 function enterApp(newState){
   $("auth").classList.add("hidden");
   $("app").classList.remove("hidden");
-  view = "all"; selectedId = null;
+  view = "all"; selectedId = null; expandedViews = { all: true };
   applyState(newState, false);
   setPane(window.innerWidth > 820 ? "list" : "folders");
   setSaveStatus("已同步");
@@ -1772,18 +1989,18 @@ $("auth-btn").addEventListener("click", submitAuth);
 });
 $("new-notebook-btn").addEventListener("click", newNotebook);
 $("new-note-btn").addEventListener("click", newNote);
-$("search").addEventListener("input", renderList);
+$("search").addEventListener("input", renderSidebar);
 $("mobile-search").addEventListener("input", function(){
   $("search").value = $("mobile-search").value;
-  renderList();
-  if ($("mobile-search").value) setPane("list");
+  renderSidebar();
+  if ($("mobile-search").value) setPane("folders");
 });
 $("mobile-compose").addEventListener("click", newNote);
 $("back-folders").addEventListener("click", function(){ setPane("folders"); });
-$("back-btn").addEventListener("click", function(){ flushSave(); setPane("list"); });
+$("back-btn").addEventListener("click", function(){ flushSave(); setPane("folders"); });
 $("note-title").addEventListener("input", function(){
   var n = currentNote(); if (n) n.title = $("note-title").value;
-  markDirty(); renderList();
+  markDirty(); renderSidebar();
 });
 $("note-body").addEventListener("input", function(){
   var n = currentNote(); if (n) n.body = $("note-body").value;
@@ -1839,7 +2056,7 @@ $("delete-btn").addEventListener("click", function(){
           .then(function(data){
             state.rev = data.rev;
             state.notes = state.notes.filter(function(x){ return x.id !== n.id; });
-            selectedId = null; renderAll(); setPane("list");
+            selectedId = null; renderAll(); setPane("folders");
           });
       }
     });
@@ -1855,7 +2072,7 @@ $("delete-btn").addEventListener("click", function(){
         state.rev = data.rev;
         var i = state.notes.findIndex(function(x){ return x.id === n.id; });
         if (i >= 0) state.notes[i] = data.note;
-        selectedId = null; renderAll(); setPane("list");
+        selectedId = null; renderAll(); setPane("folders");
       });
     }
   });
