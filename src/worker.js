@@ -781,6 +781,9 @@ body.has-bg #notebook-list{background:var(--card-alpha); backdrop-filter:blur(18
 .settings-row{display:flex;gap:10px;align-items:center}
 .settings-row button{height:42px;padding:0 18px;border-radius:999px;font-size:15px}
 .settings-sep{border-top:1px solid var(--border);margin:20px 0 4px}
+.upload-btn{width:100%;height:50px;border-radius:16px;font-size:16px;font-weight:600;margin-top:14px}
+.upload-btn:active{transform:scale(.98)}
+.upload-status{color:var(--muted);font-size:13px;margin:8px 0 0;min-height:16px;text-align:center}
 
 @media (max-width:1080px){ #main-grid{grid-template-columns:240px 290px 1fr} }
 @media (max-width:820px){
@@ -1572,11 +1575,12 @@ function openSettings(){
     "<h2>设置</h2>" +
     "<p>自定义背景图会保存在服务器上，所有设备登录后同步显示。</p>" +
     '<div id="bg-preview">' + (src ? "" : "暂无背景图") + "</div>" +
-    '<label>背景图链接</label>' +
+    '<button id="set-bg-upload" class="btn-accent upload-btn">🖼 从相册选择图片上传</button>' +
+    '<input id="set-bg-file" type="file" accept="image/*" class="hidden">' +
+    '<p id="set-bg-status" class="upload-status"></p>' +
+    '<label>或填背景图链接</label>' +
     '<input id="set-bg-url" type="url" placeholder="https://example.com/bg.jpg" value="' +
       esc(appSettings.backgroundUrl || "") + '">' +
-    '<label>或上传图片（自动压缩）</label>' +
-    '<input id="set-bg-file" type="file" accept="image/*">' +
     '<label>遮罩强度 <span id="set-opacity-val"></span></label>' +
     '<input id="set-bg-opacity" type="range" min="0" max="0.9" step="0.05">' +
     '<label>背景模糊 <span id="set-blur-val"></span></label>' +
@@ -1620,6 +1624,7 @@ function openSettings(){
   ["set-bg-url", "set-bg-opacity", "set-bg-blur"].forEach(function(id){
     $(id).addEventListener("input", refreshPreview);
   });
+  $("set-bg-upload").onclick = function(){ $("set-bg-file").click(); };
   $("set-bg-file").addEventListener("change", function(){
     var file = $("set-bg-file").files[0];
     if (!file) return;
@@ -1636,6 +1641,22 @@ function openSettings(){
         pendingBgImage = canvas.toDataURL("image/jpeg", 0.85);
         $("set-bg-url").value = "";
         refreshPreview();
+        $("set-bg-status").textContent = "正在上传…";
+        api("/api/settings", { method: "PUT", body: {
+          imageDataUrl: pendingBgImage,
+          opacity: Number($("set-bg-opacity").value),
+          blur: Number($("set-bg-blur").value)
+        }}).then(function(data){
+          appSettings = data.settings;
+          pendingBgImage = null;
+          src = bgImageSrc(appSettings);
+          applyBackground(appSettings);
+          refreshPreview();
+          $("set-bg-status").textContent = "✓ 背景图已上传并保存，其他设备同步显示";
+        }).catch(function(e){
+          $("set-bg-status").textContent = "";
+          $("modal-error").textContent = e.message;
+        });
       };
       img.src = reader.result;
     };
