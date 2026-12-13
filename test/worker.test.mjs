@@ -285,6 +285,9 @@ check("home has topbar and settings UI",
 r = await call("POST", "/api/register", { username: "x", password: "password123" }, false);
 check("registration removed", r.status === 401 || r.status === 404);
 
+r = await call("POST", "/api/chat", { messages: [{ role: "user", content: "hi" }] });
+check("chat without key 503", r.status === 503);
+
 // logout
 r = await call("POST", "/api/logout", {});
 check("logout ok", r.status === 200);

@@ -672,6 +672,38 @@ async function handleFetch(request, env) {
       await env.NOTES.put(me.dataKey, JSON.stringify(data));
     }
 
+    if (path === "/api/chat" && request.method === "POST") {
+      if (!env.DEEPSEEK_API_KEY)
+        return err("还没配置 DeepSeek Key，请在 Cloudflare 后台给 Worker 添加 DEEPSEEK_API_KEY 密钥", 503);
+      const body = await readJson(request);
+      const msgs = body && Array.isArray(body.messages) ? body.messages : null;
+      if (!msgs || !msgs.length || msgs.length > 40) return err("消息格式不对");
+      const clean = [];
+      for (const m of msgs) {
+        if (!m || (m.role !== "user" && m.role !== "assistant")) return err("消息格式不对");
+        const content = String(m.content || "").slice(0, 8000);
+        if (!content) return err("消息不能为空");
+        clean.push({ role: m.role, content });
+      }
+      const model = ["deepseek-chat", "deepseek-reasoner"].includes(body.model)
+        ? body.model : "deepseek-chat";
+      const upstream = await fetch("https://api.deepseek.com/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json",
+          Authorization: "Bearer " + env.DEEPSEEK_API_KEY },
+        body: JSON.stringify({ model, stream: true, messages: [
+          { role: "system", content: "你是一个乐于助人的 AI 助手，用中文回答，公式用 LaTeX（$...$ 或 $$...$$）。" },
+          ...clean ] })
+      });
+      if (!upstream.ok) {
+        let msg = "DeepSeek 请求失败（" + upstream.status + "）";
+        try { const e = await upstream.json(); if (e.error && e.error.message) msg = e.error.message; } catch {}
+        return err(msg, 502);
+      }
+      return new Response(upstream.body, { status: 200, headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-store" } });
+    }
     if (path === "/api/state" && request.method === "GET") {
       return json({ state: publicState(data) });
     }
@@ -832,6 +864,27 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms !important;transition-duration:.01ms !important}}
 @media (prefers-reduced-transparency:reduce){.card,#notebook-list,.auth-card,.modal,#toolbar,#format-bar,#ctx-menu,.top-btn,.search-box,.side-foot button,.btn-ghost,.trash-card{background:var(--card) !important;-webkit-backdrop-filter:none !important;backdrop-filter:none !important}}
 @media (prefers-contrast:more){:root{--muted:rgba(60,60,67,.9);--border:rgba(60,60,67,.45)}}
+
+#chat-fab{position:fixed;right:22px;bottom:96px;width:54px;height:54px;border-radius:50%;z-index:60;font-size:24px;color:#fff;background:linear-gradient(180deg,#ffcf3f,#f5a623);box-shadow:0 10px 28px rgba(245,166,35,.45),inset 0 1px 0 rgba(255,255,255,.6);transition:transform .35s cubic-bezier(.34,1.56,.64,1)}
+#chat-fab:active{transform:scale(.88)}
+#chat-panel{position:fixed;right:18px;bottom:18px;width:min(430px,calc(100vw - 24px));height:min(640px,calc(100dvh - 40px));z-index:61;display:flex;flex-direction:column;border-radius:26px;overflow:hidden;background:linear-gradient(165deg,rgba(255,255,255,calc(var(--glass-alpha)*.92)),rgba(255,255,255,calc(var(--glass-alpha)*.75)));-webkit-backdrop-filter:blur(calc(var(--glass-alpha)*22px)) saturate(1.7);backdrop-filter:blur(calc(var(--glass-alpha)*22px)) saturate(1.7);border:1px solid rgba(255,255,255,.65);box-shadow:0 24px 60px rgba(0,0,0,.22),inset 0 1px 0 rgba(255,255,255,.8);animation:chatIn .45s cubic-bezier(.34,1.4,.64,1)}
+@keyframes chatIn{from{opacity:0;transform:translateY(26px) scale(.96)}to{opacity:1;transform:none}}
+#chat-head{display:flex;align-items:center;gap:8px;padding:14px 16px 10px}
+#chat-head b{font-size:17px;margin-right:auto}
+#chat-model{border-radius:999px;padding:6px 10px;font-size:13px;background:rgba(255,255,255,.55);border:1px solid rgba(0,0,0,.06);color:inherit}
+#chat-msgs{flex:1;overflow-y:auto;padding:6px 16px 12px;display:flex;flex-direction:column;gap:10px;scrollbar-width:none}
+#chat-msgs::-webkit-scrollbar{display:none}
+.chat-msg{max-width:88%;padding:10px 14px;border-radius:20px;font-size:15.5px;line-height:1.6;word-break:break-word;animation:chatIn .35s cubic-bezier(.34,1.4,.64,1)}
+.chat-msg.user{align-self:flex-end;background:linear-gradient(180deg,#ffd34d,#f7b731);color:#3a2a00;border-bottom-right-radius:6px;white-space:pre-wrap}
+.chat-msg.ai{align-self:flex-start;background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.8);border-bottom-left-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.05)}
+.chat-msg.ai p{margin:.35em 0}
+.chat-msg.ai pre{overflow-x:auto;border-radius:12px;padding:10px;font-size:13px}
+#chat-input-row{display:flex;gap:10px;padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+#chat-input{flex:1;resize:none;border-radius:20px;padding:11px 16px;font-size:16px;background:rgba(255,255,255,.7);border:1px solid rgba(255,255,255,.85);color:inherit;max-height:120px}
+#chat-send{flex:none;padding:0 20px;border-radius:999px;font-weight:600;color:#fff;background:linear-gradient(180deg,#ffcf3f,#f5a623);box-shadow:0 6px 18px rgba(245,166,35,.4)}
+#chat-send:disabled{opacity:.5}
+@media (prefers-color-scheme:dark){#chat-panel{background:linear-gradient(165deg,rgba(44,44,52,calc(var(--glass-alpha)*.94)),rgba(30,30,38,calc(var(--glass-alpha)*.85)));border-color:rgba(255,255,255,.16)}#chat-model,#chat-input{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.14)}.chat-msg.ai{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.14)}}
+@media (max-width:760px){#chat-fab{right:16px;bottom:104px}#chat-panel{right:12px;bottom:12px}}
 </style>
 </head>
 <body data-pane="list">
@@ -918,6 +971,23 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div id="sync-banner" class="hidden">
       <span>其他设备上有更新。</span>
       <button id="sync-refresh">立即同步</button>
+    </div>
+    <button id="chat-fab" class="hidden" title="AI 聊天">✦</button>
+    <div id="chat-panel" class="hidden">
+      <div id="chat-head">
+        <b>DeepSeek</b>
+        <select id="chat-model">
+          <option value="deepseek-chat">快速模式</option>
+          <option value="deepseek-reasoner">深度思考（理科）</option>
+        </select>
+        <button id="chat-clear" class="tool-btn" title="清空对话">清空</button>
+        <button id="chat-close" class="tool-btn" title="关闭">✕</button>
+      </div>
+      <div id="chat-msgs"></div>
+      <div id="chat-input-row">
+        <textarea id="chat-input" rows="1" placeholder="问点什么…（Enter 发送）"></textarea>
+        <button id="chat-send">发送</button>
+      </div>
     </div>
     <div id="trash-panel" class="hidden"></div>
     <div id="editor-empty" class="hidden">
@@ -1591,8 +1661,8 @@ function postProcessPreview(){
 }
 // === Luogu render end ===
 
-function renderPreview(){
-  var src = $("note-body").value || "";
+function renderMarkdownText(src){
+  src = src || "";
   var maths = [], codes = [];
   function stashMath(tex, display){
     maths.push({ tex: tex, display: display });
@@ -1635,7 +1705,10 @@ function renderPreview(){
     }
     return "<code>" + esc(item.tex) + "</code>";
   });
-  $("preview").innerHTML = html ||
+  return html;
+}
+function renderPreview(){
+  $("preview").innerHTML = renderMarkdownText($("note-body").value) ||
     '<p style="color:var(--muted)">预览会显示在这里。写点 Markdown 或公式试试：$E=mc^2$</p>';
   postProcessPreview();
 }
@@ -2117,6 +2190,7 @@ function enterApp(newState){
   setPane(window.innerWidth > 820 ? "list" : "folders");
   setSaveStatus("已同步");
   loadSettings();
+  $("chat-fab").classList.remove("hidden");
 }
 function showAuth(){
   applyBackground({ backgroundUrl: "", hasUpload: false, opacity: 0, blur: 0 });
@@ -2416,6 +2490,85 @@ function addPasskey(){
     $("modal-error").textContent = e && e.name === "NotAllowedError"
       ? "已取消，或这台设备已经添加过通行密钥" : (e.message || "添加失败");
   });
+}
+
+// ---- AI chat (DeepSeek via server proxy) ----
+var chatHistory = [];
+try { chatHistory = JSON.parse(localStorage.getItem("qaqfl-chat-v1") || "[]"); } catch (e) { chatHistory = []; }
+var chatBusy = false;
+function chatSave(){ try { localStorage.setItem("qaqfl-chat-v1", JSON.stringify(chatHistory.slice(-40))); } catch (e) {} }
+function chatBubble(role, text){
+  var div = document.createElement("div");
+  div.className = "chat-msg " + (role === "user" ? "user" : "ai");
+  if (role === "user") div.textContent = text;
+  else div.innerHTML = renderMarkdownText(text) || "…";
+  $("chat-msgs").appendChild(div);
+  $("chat-msgs").scrollTop = $("chat-msgs").scrollHeight;
+  return div;
+}
+function chatRenderAll(){
+  $("chat-msgs").innerHTML = "";
+  if (!chatHistory.length) chatBubble("assistant", "你好，我是 DeepSeek。问我题目、作文、代码都行，公式也能渲染。");
+  chatHistory.forEach(function(m){ chatBubble(m.role, m.content); });
+}
+$("chat-fab").addEventListener("click", function(){
+  $("chat-panel").classList.remove("hidden");
+  $("chat-fab").classList.add("hidden");
+  chatRenderAll();
+  $("chat-input").focus();
+});
+$("chat-close").addEventListener("click", function(){
+  $("chat-panel").classList.add("hidden");
+  $("chat-fab").classList.remove("hidden");
+});
+$("chat-clear").addEventListener("click", function(){
+  chatHistory = []; chatSave(); chatRenderAll();
+});
+$("chat-input").addEventListener("keydown", function(e){
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); chatSend(); }
+});
+$("chat-send").addEventListener("click", chatSend);
+function chatSend(){
+  if (chatBusy) return;
+  var text = $("chat-input").value.trim();
+  if (!text) return;
+  $("chat-input").value = "";
+  chatHistory.push({ role: "user", content: text });
+  chatBubble("user", text);
+  chatBusy = true; $("chat-send").disabled = true;
+  var bubble = chatBubble("assistant", "");
+  var answer = "";
+  fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: $("chat-model").value, messages: chatHistory.slice(-20) }) })
+  .then(function(resp){
+    if (!resp.ok) return resp.json().then(function(d){ throw new Error(d.error || ("请求失败 " + resp.status)); });
+    var reader = resp.body.getReader(), decoder = new TextDecoder(), buf = "";
+    function pump(){
+      return reader.read().then(function(r){
+        if (r.done) return;
+        buf += decoder.decode(r.value, { stream: true });
+        var lines = buf.split("\\n"); buf = lines.pop();
+        lines.forEach(function(line){
+          if (line.indexOf("data:") !== 0) return;
+          var data = line.slice(5).trim();
+          if (!data || data === "[DONE]") return;
+          try {
+            var j = JSON.parse(data);
+            var delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+            if (delta) { answer += delta; bubble.innerHTML = renderMarkdownText(answer); $("chat-msgs").scrollTop = $("chat-msgs").scrollHeight; }
+          } catch (e) {}
+        });
+        return pump();
+      });
+    }
+    return pump();
+  })
+  .then(function(){
+    if (answer) { chatHistory.push({ role: "assistant", content: answer }); chatSave(); }
+    else bubble.innerHTML = renderMarkdownText("（没有收到回复）");
+  })
+  .catch(function(e){ bubble.innerHTML = renderMarkdownText("⚠️ " + (e.message || "请求失败")); })
+  .then(function(){ chatBusy = false; $("chat-send").disabled = false; });
 }
 
 api("/api/me").then(function(me){
