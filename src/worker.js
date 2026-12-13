@@ -369,6 +369,7 @@ async function handleFetch(request, env) {
         hasUpload: !!settings.hasUpload,
         opacity: settings.opacity != null ? settings.opacity : 0.55,
         blur: settings.blur || 0,
+        glass: settings.glass != null ? settings.glass : 0.55,
         updatedAt: settings.updatedAt || 0,
       }});
     }
@@ -406,6 +407,10 @@ async function handleFetch(request, env) {
         const v = Number(body.blur);
         settings.blur = isFinite(v) ? Math.min(20, Math.max(0, Math.round(v))) : 0;
       }
+      if (body.glass !== undefined) {
+        const v = Number(body.glass);
+        settings.glass = isFinite(v) ? Math.min(0.95, Math.max(0.1, v)) : 0.55;
+      }
       settings.updatedAt = Date.now();
       await env.NOTES.put(SETTINGS_KEY, JSON.stringify(settings));
       return json({ settings: {
@@ -413,6 +418,7 @@ async function handleFetch(request, env) {
         hasUpload: !!settings.hasUpload,
         opacity: settings.opacity != null ? settings.opacity : 0.55,
         blur: settings.blur || 0,
+        glass: settings.glass != null ? settings.glass : 0.55,
         updatedAt: settings.updatedAt,
       }});
     }
@@ -563,16 +569,18 @@ const HTML = `<!DOCTYPE html>
 <style>
 :root{
   --accent:#e8a200; --accent-dark:#c98a00; --accent-soft:rgba(245,179,1,.14);
-  --page:#f2f2f7; --card:#fff; --card-alpha:rgba(255,255,255,.86);
-  --glass:rgba(255,255,255,.72); --glass-border:rgba(0,0,0,.06);
+  --page:#f2f2f7; --card:#fff; --glass-alpha:.55;
+  --card-alpha:rgba(255,255,255,calc(var(--glass-alpha) + .2));
+  --glass:rgba(255,255,255,var(--glass-alpha)); --glass-border:rgba(255,255,255,.55);
   --text:#000; --muted:#8e8e93; --border:rgba(60,60,67,.14); --hover:rgba(120,120,128,.08);
   --selected:rgba(245,179,1,.16); --danger:#ff3b30;
   --shadow:0 8px 30px rgba(0,0,0,.06);
 }
 @media (prefers-color-scheme:dark){
   :root{ --accent:#f5b301; --accent-dark:#e8a200; --accent-soft:rgba(245,179,1,.18);
-    --page:#000; --card:#1c1c1e; --card-alpha:rgba(28,28,30,.86);
-    --glass:rgba(44,44,46,.72); --glass-border:rgba(255,255,255,.1);
+    --page:#000; --card:#1c1c1e;
+    --card-alpha:rgba(28,28,30,calc(var(--glass-alpha) + .2));
+    --glass:rgba(44,44,46,var(--glass-alpha)); --glass-border:rgba(255,255,255,.22);
     --text:#fff; --muted:#98989f; --border:rgba(84,84,88,.4); --hover:rgba(120,120,128,.18);
     --selected:rgba(245,179,1,.2); --danger:#ff453a;
     --shadow:0 8px 30px rgba(0,0,0,.4); }
@@ -704,6 +712,27 @@ button:active{transform:scale(.96)}
 @media (max-width:820px){ #trash-panel{padding:24px 20px 110px} .trash-head h1{font-size:28px} .trash-grid{grid-template-columns:1fr} .trash-card{width:100%}
   .trash-back-btn{display:inline-block !important} }
 .trash-back-btn{display:none;color:var(--accent-dark);font-size:16px;padding:0 0 14px}
+/* Apple Liquid Glass material */
+.top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#ctx-menu,
+#mobile-compose,#new-note-btn,.modal,.card,#notebook-list,.auth-card{
+  background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 42%,rgba(255,255,255,.24) 78%,rgba(255,255,255,.05)),var(--glass);
+  -webkit-backdrop-filter:blur(20px) saturate(190%);
+  backdrop-filter:blur(20px) saturate(190%);
+  border:1px solid var(--glass-border);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.8),inset 0 -1px 0 rgba(255,255,255,.28),
+    inset 1px 0 0 rgba(255,255,255,.35),0 12px 34px rgba(0,0,0,.13)}
+.card,#notebook-list,.auth-card,.modal{
+  background:linear-gradient(135deg,rgba(255,255,255,.42),rgba(255,255,255,.06) 42%,rgba(255,255,255,.2) 78%,rgba(255,255,255,.04)),var(--card-alpha)}
+#sidebar{background:transparent;box-shadow:none;border:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (prefers-color-scheme:dark){
+  .top-btn:not(.primary),.search-box,.side-foot button,#toolbar,#ctx-menu,
+  #mobile-compose,#new-note-btn,.modal,.card,#notebook-list,.auth-card{
+    background:linear-gradient(135deg,rgba(255,255,255,.16),rgba(255,255,255,.03) 42%,rgba(255,255,255,.09) 78%,rgba(255,255,255,.02)),var(--glass);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.32),inset 0 -1px 0 rgba(255,255,255,.1),
+      0 12px 34px rgba(0,0,0,.45)}
+  .card,#notebook-list,.auth-card,.modal{
+    background:linear-gradient(135deg,rgba(255,255,255,.13),rgba(255,255,255,.02) 42%,rgba(255,255,255,.07) 78%,rgba(255,255,255,.01)),var(--card-alpha)}
+}
 .nb-item .nb-actions{display:none;gap:2px}
 @media (hover:hover){ .nb-item:hover .nb-actions{display:flex} }
 body.editing-folders .nb-item .nb-actions{display:flex}
@@ -926,7 +955,6 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
     <div id="notebook-list"></div>
     <div class="side-foot">
       <button id="new-notebook-btn"><span>＋</span>新建文件夹</button>
-      <button id="edit-folders-btn" class="small">编辑</button>
       <button id="settings-btn" class="small">⚙ 设置</button>
     </div>
   </aside>
@@ -1896,7 +1924,7 @@ function pollSync(){
 }
 
 // === Settings + custom background ===
-var appSettings = { backgroundUrl: "", hasUpload: false, opacity: 0.55, blur: 0, updatedAt: 0 };
+var appSettings = { backgroundUrl: "", hasUpload: false, opacity: 0.55, blur: 0, glass: 0.55, updatedAt: 0 };
 var pendingBgImage = null; // data URL waiting to be saved
 function bgImageSrc(s){
   if (s.hasUpload) return "/api/background-image?v=" + (s.updatedAt || 0);
@@ -1917,9 +1945,14 @@ function applyBackground(s){
     document.body.classList.remove("has-bg");
   }
 }
+function applyGlass(v){
+  var g = v != null ? v : 0.55;
+  document.documentElement.style.setProperty("--glass-alpha", String(g));
+}
 function loadSettings(){
   return api("/api/settings").then(function(data){
     appSettings = data.settings;
+    applyGlass(appSettings.glass);
     applyBackground(appSettings);
   }).catch(function(){ /* keep default background */ });
 }
@@ -1941,6 +1974,8 @@ function openSettings(){
     '<input id="set-bg-opacity" type="range" min="0" max="0.9" step="0.05">' +
     '<label>背景模糊 <span id="set-blur-val"></span></label>' +
     '<input id="set-bg-blur" type="range" min="0" max="20" step="1">' +
+    '<label>液态玻璃浓度 <span id="set-glass-val"></span>（越低越透明）</label>' +
+    '<input id="set-glass" type="range" min="0.1" max="0.95" step="0.05">' +
     '<p class="auth-error" id="modal-error"></p>' +
     '<div class="modal-btns">' +
     '<button class="btn-ghost" id="set-bg-clear">清除背景</button>' +
@@ -1961,6 +1996,9 @@ function openSettings(){
     $("set-opacity-val").textContent =
       Math.round(Number($("set-bg-opacity").value) * 100) + "%";
     $("set-blur-val").textContent = $("set-bg-blur").value + "px";
+    $("set-glass-val").textContent =
+      Math.round(Number($("set-glass").value) * 100) + "%";
+    applyGlass(Number($("set-glass").value));
     // Live-apply so the user sees the effect behind the dialog.
     applyBackground({
       backgroundUrl: pendingBgImage ? "" : url,
@@ -1976,8 +2014,9 @@ function openSettings(){
   }
   $("set-bg-opacity").value = appSettings.opacity != null ? appSettings.opacity : 0.55;
   $("set-bg-blur").value = appSettings.blur || 0;
+  $("set-glass").value = appSettings.glass != null ? appSettings.glass : 0.55;
   refreshPreview();
-  ["set-bg-url", "set-bg-opacity", "set-bg-blur"].forEach(function(id){
+  ["set-bg-url", "set-bg-opacity", "set-bg-blur", "set-glass"].forEach(function(id){
     $(id).addEventListener("input", refreshPreview);
   });
   $("set-bg-upload").onclick = function(){ $("set-bg-file").click(); };
@@ -2001,7 +2040,8 @@ function openSettings(){
         api("/api/settings", { method: "PUT", body: {
           imageDataUrl: pendingBgImage,
           opacity: Number($("set-bg-opacity").value),
-          blur: Number($("set-bg-blur").value)
+          blur: Number($("set-bg-blur").value),
+          glass: Number($("set-glass").value)
         }}).then(function(data){
           appSettings = data.settings;
           pendingBgImage = null;
@@ -2020,7 +2060,7 @@ function openSettings(){
   });
   function close(restore){
     $("modal-back").classList.add("hidden");
-    if (restore) applyBackground(appSettings);
+    if (restore) { applyBackground(appSettings); applyGlass(appSettings.glass); }
   }
   $("set-cancel").onclick = function(){ close(true); };
   $("modal-back").onclick = function(e){ if (e.target === $("modal-back")) close(true); };
@@ -2028,7 +2068,8 @@ function openSettings(){
     api("/api/settings", { method: "PUT", body: {
       backgroundUrl: "", clearImage: true,
       opacity: Number($("set-bg-opacity").value),
-      blur: Number($("set-bg-blur").value)
+      blur: Number($("set-bg-blur").value),
+      glass: Number($("set-glass").value)
     }}).then(function(data){
       appSettings = data.settings;
       applyBackground(appSettings);
@@ -2039,7 +2080,8 @@ function openSettings(){
     var body = {
       backgroundUrl: $("set-bg-url").value.trim(),
       opacity: Number($("set-bg-opacity").value),
-      blur: Number($("set-bg-blur").value)
+      blur: Number($("set-bg-blur").value),
+      glass: Number($("set-glass").value)
     };
     if (pendingBgImage) body.imageDataUrl = pendingBgImage;
     api("/api/settings", { method: "PUT", body: body })
@@ -2054,6 +2096,7 @@ function openSettings(){
   $("set-change-pass").onclick = function(){
     $("modal-back").classList.add("hidden");
     applyBackground(appSettings);
+    applyGlass(appSettings.glass);
     openChangePassword();
   };
   $("set-logout").onclick = function(){
@@ -2261,10 +2304,6 @@ function doLogout(){
     .catch(function(){ needsSetup = false; showAuth(); });
 }
 $("settings-btn").addEventListener("click", openSettings);
-$("edit-folders-btn").addEventListener("click", function(){
-  var on = document.body.classList.toggle("editing-folders");
-  $("edit-folders-btn").textContent = on ? "完成" : "编辑";
-});
 $("top-settings-btn").addEventListener("click", openSettings);
 $("top-new-note").addEventListener("click", newNote);
 document.addEventListener("visibilitychange", function(){
