@@ -979,22 +979,24 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
   margin-top:-9.5px;border-radius:999px;background:rgba(255,255,255,.96);
   border:1px solid rgba(255,255,255,.9);
   box-shadow:inset 0 1px 0 #fff,0 3px 10px rgba(0,0,0,.2);
-  transition:transform .38s cubic-bezier(.34,1.56,.64,1),background .25s ease,box-shadow .25s ease}
-.modal input[type="range"].dragging::-webkit-slider-thumb{transform:scale(1.55);
-  background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 50%,rgba(255,255,255,.32));
-  -webkit-backdrop-filter:blur(3px) saturate(200%);backdrop-filter:blur(3px) saturate(200%);
-  border-color:rgba(255,255,255,.95);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 6px rgba(255,255,255,.45),
-    inset 2px 0 6px rgba(255,255,255,.4),inset -2px 0 6px rgba(255,255,255,.4),
-    0 10px 26px rgba(0,0,0,.22)}
+  transition:transform .38s cubic-bezier(.34,1.56,.64,1),background .12s ease,box-shadow .2s ease}
+.modal input[type="range"].dragging::-webkit-slider-thumb{transform:scale(1.6);
+  background:rgba(255,255,255,.06);
+  -webkit-backdrop-filter:blur(1px) saturate(220%) brightness(1.08);
+  backdrop-filter:blur(1px) saturate(220%) brightness(1.08);
+  border-color:rgba(255,255,255,.9);
+  box-shadow:inset 0 1.5px 0 rgba(255,255,255,.98),inset 0 -1.5px 0 rgba(255,255,255,.75),
+    inset 1.5px 0 0 rgba(255,255,255,.8),inset -1.5px 0 0 rgba(255,255,255,.8),
+    inset 0 6px 10px -6px rgba(255,255,255,.9),inset 0 -6px 10px -6px rgba(255,255,255,.7),
+    0 10px 26px rgba(0,0,0,.18)}
 .modal input[type="range"]::-moz-range-track{height:7px;border-radius:999px;background:rgba(120,120,128,.28)}
 .modal input[type="range"]::-moz-range-progress{height:7px;border-radius:999px;background:#f5b301}
 .modal input[type="range"]::-moz-range-thumb{width:38px;height:26px;border-radius:999px;
   background:rgba(255,255,255,.96);border:1px solid rgba(255,255,255,.9);
   box-shadow:0 3px 10px rgba(0,0,0,.2);
   transition:transform .38s cubic-bezier(.34,1.56,.64,1),background .25s ease}
-.modal input[type="range"].dragging::-moz-range-thumb{transform:scale(1.55);
-  background:rgba(255,255,255,.28)}
+.modal input[type="range"].dragging::-moz-range-thumb{transform:scale(1.6);
+  background:rgba(255,255,255,.06)}
 button,.tree-note,.nb-item,.trash-card{
   transition:transform .42s cubic-bezier(.34,1.56,.64,1),background .2s ease,
     box-shadow .25s ease,color .2s ease}
