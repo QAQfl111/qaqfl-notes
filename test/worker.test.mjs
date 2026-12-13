@@ -200,7 +200,9 @@ check("background upload saved",
     new Request("https://note.example/api/background-image"), env);
   check("background image blocked without auth", anon.status === 401);
 }
-r = await call("PUT", "/api/settings", { backgroundUrl: "", clearImage: true });
+r = await call("PUT", "/api/settings", { glass: 2 });
+check("glass opacity clamped", r.status === 200 && r.data.settings.glass === 0.95);
+r = await call("PUT", "/api/settings", { backgroundUrl: "", clearImage: true, glass: 0.55 });
 check("background cleared",
   r.status === 200 && !r.data.settings.hasUpload && r.data.settings.backgroundUrl === "");
 r = await call("GET", "/api/background-image");
@@ -211,7 +213,8 @@ check("home has topbar and settings UI",
   home.text.includes('id="mobile-bar"') &&
   home.text.includes("从相册选择图片上传") &&
   home.text.includes("tree-note") && home.text.includes('id="ctx-menu"') && home.text.includes("trash-panel") &&
-  home.text.includes("清空最近删除"));
+  home.text.includes("清空最近删除") && home.text.includes("液态玻璃浓度") &&
+  !home.text.includes('id="edit-folders-btn"'));
 
 // logout
 r = await call("POST", "/api/logout", {});
