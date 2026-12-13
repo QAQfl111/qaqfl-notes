@@ -1,0 +1,1367 @@
+// qaqfl-notes — a personal, password-protected notes site (Apple Notes style).
+// Runtime: Cloudflare Worker. Storage: one KV namespace bound as NOTES.
+// Secrets (Worker secrets, never in code): SESSION_SECRET, SETUP_CODE.
+// The access password is set by the owner on first visit (setup code required)
+// and stored only as a PBKDF2 hash in KV.
+
+const DATA_KEY = "data:v1";
+const PASS_KEY = "config:password";
+const SESSION_DAYS = 30;
+const MAX_BODY = 200000;
+const MAX_TITLE = 200;
+const MAX_NAME = 60;
+const MAX_NOTES = 2000;
+const MAX_NOTEBOOKS = 200;
+
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function b64(bytes) {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function unb64(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64url(bytes) {
+  return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function unb64url(str) {
+  return unb64(str.replace(/-/g, "+").replace(/_/g, "/"));
+}
+function timingSafeEqual(a, b) {
+  const ba = typeof a === "string" ? enc.encode(a) : a;
+  const bb = typeof b === "string" ? enc.encode(b) : b;
+  if (ba.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+  return diff === 0;
+}
+async function sha256(str) {
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(str)));
+}
+async function hashPassword(password, saltBytes, iterations) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations },
+    key,
+    256
+  );
+  return new Uint8Array(bits);
+}
+async function makePasswordRecord(password, version) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  // Cloudflare Workers caps PBKDF2 iterations at 100000.
+  const iterations = 100000;
+  const hash = await hashPassword(password, salt, iterations);
+  return { salt: b64(salt), hash: b64(hash), iterations, version };
+}
+async function verifyPassword(password, record) {
+  const hash = await hashPassword(password, unb64(record.salt), record.iterations);
+  return timingSafeEqual(hash, unb64(record.hash));
+}
+
+async function signSession(env, version) {
+  const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 86400;
+  const payload = exp + "." + version;
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(payload)));
+  return b64url(enc.encode(payload)) + "." + b64url(sig);
+}
+async function verifySession(env, token, currentVersion) {
+  if (!token || !env.SESSION_SECRET) return false;
+  const parts = token.split(".");
+  if (parts.length !== 2) return false;
+  let payload;
+  try {
+    payload = dec.decode(unb64url(parts[0]));
+  } catch {
+    return false;
+  }
+  const key = await crypto.subtle.importKey(
+    "raw", enc.encode(env.SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]
+  );
+  let ok = false;
+  try {
+    ok = await crypto.subtle.verify("HMAC", key, unb64url(parts[1]), enc.encode(payload));
+  } catch {
+    return false;
+  }
+  if (!ok) return false;
+  const [expStr, versionStr] = payload.split(".");
+  if (Number(expStr) < Math.floor(Date.now() / 1000)) return false;
+  if (Number(versionStr) !== currentVersion) return false;
+  return true;
+}
+function sessionCookie(token) {
+  return (
+    "session=" + token +
+    "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + SESSION_DAYS * 86400
+  );
+}
+function clearCookie() {
+  return "session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
+}
+function getCookie(request, name) {
+  const header = request.headers.get("Cookie") || "";
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx > 0 && part.slice(0, idx).trim() === name) return part.slice(idx + 1).trim();
+  }
+  return null;
+}
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      ...extraHeaders,
+    },
+  });
+}
+function err(message, status = 400) {
+  return json({ error: message }, status);
+}
+
+async function loadData(env) {
+  const raw = await env.NOTES.get(DATA_KEY);
+  if (raw) {
+    try {
+      const data = JSON.parse(raw);
+      if (data && Array.isArray(data.notebooks) && Array.isArray(data.notes)) return data;
+    } catch { /* fall through to seed */ }
+  }
+  return null;
+}
+function seedData() {
+  const now = new Date().toISOString();
+  const defaultId = "default";
+  return {
+    rev: 1,
+    notebooks: [
+      { id: defaultId, name: "备忘录", createdAt: now },
+      { id: crypto.randomUUID(), name: "学习", createdAt: now },
+    ],
+    notes: [
+      {
+        id: crypto.randomUUID(),
+        notebookId: defaultId,
+        title: "欢迎使用你的备忘录",
+        body: [
+          "这是一个只属于你的备忘录，支持 **Markdown** 和 **LaTeX**，编辑会自动保存并同步到其他设备。",
+          "",
+          "## Markdown 示例",
+          "",
+          "- [x] 新建记事本",
+          "- [ ] 写下第一篇笔记",
+          "- 支持表格、引用、代码块、任务列表",
+          "",
+          "> 生活从未失去色彩，只是我们忘记了如何看见它。",
+          "",
+          "## LaTeX 示例",
+          "",
+          "行内公式：$E = mc^2$，以及 $\\int_0^1 x^2 \\, dx = \\frac{1}{3}$。",
+          "",
+          "独立公式：",
+          "",
+          "$$",
+          "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+          "$$",
+          "",
+          "```js",
+          "console.log('hello, notes');",
+          "```",
+        ].join("\n"),
+        pinned: true,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      },
+    ],
+  };
+}
+async function saveData(env, data) {
+  data.rev = (data.rev || 0) + 1;
+  await env.NOTES.put(DATA_KEY, JSON.stringify(data));
+  return data;
+}
+function publicState(data) {
+  return { rev: data.rev, notebooks: data.notebooks, notes: data.notes };
+}
+
+async function readJson(request) {
+  try {
+    return await request.json();
+  } catch {
+    return null;
+  }
+}
+function cleanString(v, max) {
+  if (typeof v !== "string") return null;
+  return v.slice(0, max);
+}
+
+async function rateLimitCheck(env, request) {
+  const ip = request.headers.get("CF-Connecting-IP") || "local";
+  const key = "rl:" + b64url(await sha256(ip));
+  const raw = await env.NOTES.get(key);
+  if (!raw) return { key, count: 0, locked: false };
+  try {
+    const rec = JSON.parse(raw);
+    if (rec.until && rec.until > Date.now()) return { key, count: rec.count, locked: true };
+    return { key, count: rec.count || 0, locked: false };
+  } catch {
+    return { key, count: 0, locked: false };
+  }
+}
+async function rateLimitFail(env, key, count) {
+  const next = count + 1;
+  const rec = { count: next, until: next >= 10 ? Date.now() + 15 * 60 * 1000 : 0 };
+  await env.NOTES.put(key, JSON.stringify(rec), { expirationTtl: 3600 });
+}
+async function rateLimitClear(env, key) {
+  await env.NOTES.delete(key);
+}
+
+async function handleFetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (!env.NOTES) return err("存储未绑定（NOTES KV）", 500);
+
+    if (path === "/" || path === "/index.html") {
+      return new Response(HTML, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "no-referrer",
+          "X-Frame-Options": "DENY",
+          "Content-Security-Policy":
+            "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; " +
+            "style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; " +
+            "font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: https:; " +
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+        },
+      });
+    }
+    if (path === "/favicon.ico") return new Response(null, { status: 204 });
+    if (!path.startsWith("/api/")) return err("not found", 404);
+
+    const passRaw = await env.NOTES.get(PASS_KEY);
+    const passRecord = passRaw ? JSON.parse(passRaw) : null;
+
+    if (path === "/api/me" && request.method === "GET") {
+      const authed = passRecord
+        ? await verifySession(env, getCookie(request, "session"), passRecord.version || 1)
+        : false;
+      return json({ authenticated: authed, needsSetup: !passRecord });
+    }
+
+    if (path === "/api/setup" && request.method === "POST") {
+      if (passRecord) return err("已经设置过密码了", 409);
+      if (!env.SESSION_SECRET || !env.SETUP_CODE) return err("服务器尚未完成配置", 500);
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      if (!timingSafeEqual(String(body.setupCode || ""), env.SETUP_CODE)) {
+        return err("设置码不对", 403);
+      }
+      const password = String(body.password || "");
+      if (password.length < 8) return err("密码至少 8 位");
+      const record = await makePasswordRecord(password, 1);
+      await env.NOTES.put(PASS_KEY, JSON.stringify(record));
+      let data = await loadData(env);
+      if (!data) {
+        data = seedData();
+        await env.NOTES.put(DATA_KEY, JSON.stringify(data));
+      }
+      const token = await signSession(env, 1);
+      return json({ ok: true, state: publicState(data) }, 200, { "Set-Cookie": sessionCookie(token) });
+    }
+
+    if (path === "/api/login" && request.method === "POST") {
+      if (!passRecord) return err("还没有设置密码", 409);
+      if (!env.SESSION_SECRET) return err("服务器尚未完成配置", 500);
+      const rl = await rateLimitCheck(env, request);
+      if (rl.locked) return err("尝试次数太多，请 15 分钟后再试", 429);
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      const ok = await verifyPassword(String(body.password || ""), passRecord);
+      if (!ok) {
+        await rateLimitFail(env, rl.key, rl.count);
+        return err("密码不对", 401);
+      }
+      await rateLimitClear(env, rl.key);
+      const token = await signSession(env, passRecord.version || 1);
+      const data = (await loadData(env)) || seedData();
+      return json({ ok: true, state: publicState(data) }, 200, { "Set-Cookie": sessionCookie(token) });
+    }
+
+    if (path === "/api/logout" && request.method === "POST") {
+      return json({ ok: true }, 200, { "Set-Cookie": clearCookie() });
+    }
+
+    // Everything below requires a valid session.
+    if (!passRecord) return err("还没有设置密码", 409);
+    const authed = await verifySession(env, getCookie(request, "session"), passRecord.version || 1);
+    if (!authed) return err("请先登录", 401);
+
+    if (path === "/api/change-password" && request.method === "POST") {
+      const body = await readJson(request);
+      if (!body) return err("请求格式不对");
+      const ok = await verifyPassword(String(body.current || ""), passRecord);
+      if (!ok) return err("当前密码不对", 401);
+      const next = String(body.next || "");
+      if (next.length < 8) return err("新密码至少 8 位");
+      const version = (passRecord.version || 1) + 1;
+      const record = await makePasswordRecord(next, version);
+      await env.NOTES.put(PASS_KEY, JSON.stringify(record));
+      const token = await signSession(env, version);
+      return json({ ok: true }, 200, { "Set-Cookie": sessionCookie(token) });
+    }
+
+    let data = await loadData(env);
+    if (!data) {
+      data = seedData();
+      await env.NOTES.put(DATA_KEY, JSON.stringify(data));
+    }
+
+    if (path === "/api/state" && request.method === "GET") {
+      return json({ state: publicState(data) });
+    }
+
+    if (path === "/api/notebooks" && request.method === "POST") {
+      const body = await readJson(request);
+      const name = cleanString(body && body.name, MAX_NAME);
+      if (!name || !name.trim()) return err("记事本名称不能为空");
+      if (data.notebooks.length >= MAX_NOTEBOOKS) return err("记事本太多了", 409);
+      const notebook = { id: crypto.randomUUID(), name: name.trim(), createdAt: new Date().toISOString() };
+      data.notebooks.push(notebook);
+      await saveData(env, data);
+      return json({ notebook, rev: data.rev }, 201);
+    }
+
+    const notebookMatch = path.match(/^\/api\/notebooks\/([^/]+)$/);
+    if (notebookMatch) {
+      const id = decodeURIComponent(notebookMatch[1]);
+      const idx = data.notebooks.findIndex((n) => n.id === id);
+      if (idx < 0) return err("记事本不存在", 404);
+      if (request.method === "PATCH") {
+        const body = await readJson(request);
+        const name = cleanString(body && body.name, MAX_NAME);
+        if (!name || !name.trim()) return err("记事本名称不能为空");
+        data.notebooks[idx].name = name.trim();
+        await saveData(env, data);
+        return json({ notebook: data.notebooks[idx], rev: data.rev });
+      }
+      if (request.method === "DELETE") {
+        if (id === "default") return err("默认记事本不能删除", 409);
+        data.notebooks.splice(idx, 1);
+        const now = new Date().toISOString();
+        for (const note of data.notes) {
+          if (note.notebookId === id) {
+            note.notebookId = "default";
+            note.updatedAt = now;
+          }
+        }
+        await saveData(env, data);
+        return json({ ok: true, rev: data.rev });
+      }
+    }
+
+    if (path === "/api/notes" && request.method === "POST") {
+      const body = (await readJson(request)) || {};
+      if (data.notes.length >= MAX_NOTES) return err("笔记太多了", 409);
+      const notebookId = data.notebooks.some((n) => n.id === body.notebookId)
+        ? body.notebookId
+        : "default";
+      const now = new Date().toISOString();
+      const note = {
+        id: crypto.randomUUID(),
+        notebookId,
+        title: cleanString(body.title, MAX_TITLE) || "",
+        body: cleanString(body.body, MAX_BODY) || "",
+        pinned: false,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      };
+      data.notes.push(note);
+      await saveData(env, data);
+      return json({ note, rev: data.rev }, 201);
+    }
+
+    const noteMatch = path.match(/^\/api\/notes\/([^/]+)$/);
+    if (noteMatch) {
+      const id = decodeURIComponent(noteMatch[1]);
+      const idx = data.notes.findIndex((n) => n.id === id);
+      if (idx < 0) return err("笔记不存在", 404);
+      if (request.method === "PATCH") {
+        const body = await readJson(request);
+        if (!body) return err("请求格式不对");
+        const note = data.notes[idx];
+        if (body.title !== undefined) note.title = cleanString(body.title, MAX_TITLE) ?? note.title;
+        if (body.body !== undefined) {
+          const v = cleanString(body.body, MAX_BODY);
+          if (v === null) return err("内容格式不对");
+          if (typeof body.body === "string" && body.body.length > MAX_BODY) {
+            return err("这篇笔记太长了（上限 20 万字）", 413);
+          }
+          note.body = v;
+        }
+        if (body.notebookId !== undefined && data.notebooks.some((n) => n.id === body.notebookId)) {
+          note.notebookId = body.notebookId;
+        }
+        if (body.pinned !== undefined) note.pinned = !!body.pinned;
+        if (body.deleted !== undefined) {
+          note.deletedAt = body.deleted ? new Date().toISOString() : null;
+        }
+        note.updatedAt = new Date().toISOString();
+        await saveData(env, data);
+        return json({ note, rev: data.rev });
+      }
+      if (request.method === "DELETE") {
+        data.notes.splice(idx, 1);
+        await saveData(env, data);
+        return json({ ok: true, rev: data.rev });
+      }
+    }
+
+    return err("not found", 404);
+}
+
+export default {
+  fetch(request, env) {
+    return handleFetch(request, env).catch((e) => {
+      console.error("unhandled error:", e && e.message);
+      return err("服务器出错了，请稍后再试", 500);
+    });
+  },
+};
+
+
+const HTML = `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>备忘录</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+:root{
+  --accent:#c99300; --accent-soft:rgba(255,204,0,.18);
+  --bg:#fff; --sidebar:#f5f5f7; --list:#fff; --text:#1d1d1f; --muted:#86868b;
+  --border:#e3e3e6; --hover:#ececf0; --selected:#e8e8ed; --card:#fff;
+  --shadow:0 12px 40px rgba(0,0,0,.16); --danger:#d70015;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --accent:#ffd60a; --accent-soft:rgba(255,214,10,.16);
+    --bg:#1c1c1e; --sidebar:#141416; --list:#1c1c1e; --text:#f5f5f7; --muted:#98989f;
+    --border:#333338; --hover:#2c2c2e; --selected:#3a3a3c; --card:#2c2c2e;
+    --shadow:0 12px 40px rgba(0,0,0,.5); --danger:#ff6961; }
+}
+*{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+html,body{height:100%; margin:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg); color:var(--text); overflow:hidden}
+button{font:inherit; color:inherit; background:none; border:0; cursor:pointer}
+input,textarea,select{font:inherit; color:inherit}
+.hidden{display:none !important}
+
+/* ---------- login / setup ---------- */
+#auth{height:100dvh; display:flex; align-items:center; justify-content:center; padding:20px;
+  background:var(--sidebar)}
+.auth-card{width:min(380px,100%); background:var(--card); border:1px solid var(--border);
+  border-radius:20px; box-shadow:var(--shadow); padding:36px 32px 28px; text-align:center}
+.auth-icon{width:64px;height:64px;margin:0 auto 14px;border-radius:16px;overflow:hidden;
+  box-shadow:0 4px 14px rgba(0,0,0,.18)}
+.auth-card h1{font-size:24px;margin:0 0 6px;font-weight:700}
+.auth-card p{color:var(--muted);font-size:14px;margin:0 0 22px;line-height:1.5}
+.auth-card input{width:100%;padding:12px 14px;margin-bottom:12px;border:1px solid var(--border);
+  border-radius:12px;background:var(--bg);outline:none;font-size:16px}
+.auth-card input:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.btn-primary{width:100%;padding:12px;border-radius:12px;background:var(--accent);color:#1d1d1f;
+  font-weight:600;font-size:16px}
+.btn-primary:active{opacity:.85}
+.auth-error{color:var(--danger);font-size:14px;min-height:20px;margin:10px 0 0}
+
+/* ---------- app layout ---------- */
+#app{display:grid;grid-template-columns:238px 318px 1fr;height:100dvh}
+#sidebar{background:var(--sidebar);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;padding:14px 10px 10px;min-height:0}
+.side-title{font-size:13px;color:var(--muted);font-weight:600;padding:2px 10px 8px}
+#notebook-list{overflow-y:auto;flex:1;min-height:0}
+.nb-item{display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+  padding:8px 10px;border-radius:9px;font-size:15px}
+.nb-item:hover{background:var(--hover)}
+.nb-item.active{background:var(--selected)}
+.nb-item .nb-icon{color:var(--accent);flex:none;display:flex}
+.nb-item .nb-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nb-item .nb-count{color:var(--muted);font-size:13px}
+.nb-item .nb-actions{display:none;gap:2px}
+.nb-item:hover .nb-actions{display:flex}
+.icon-btn{padding:4px 6px;border-radius:6px;color:var(--muted);font-size:13px;line-height:1}
+.icon-btn:hover{background:var(--hover);color:var(--text)}
+.side-foot{border-top:1px solid var(--border);padding-top:10px;margin-top:8px}
+.side-foot button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;
+  padding:8px 10px;border-radius:9px;font-size:15px}
+.side-foot button:hover{background:var(--hover)}
+#new-notebook-btn{color:var(--accent);font-weight:600}
+.side-foot .small{font-size:13px;color:var(--muted)}
+
+#list-pane{border-right:1px solid var(--border);background:var(--list);
+  display:flex;flex-direction:column;min-height:0;min-width:0}
+#list-head{padding:16px 16px 10px}
+#list-title{font-size:26px;font-weight:700;margin:0 0 10px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.search-box{display:flex;align-items:center;gap:6px;background:var(--hover);
+  border-radius:10px;padding:7px 10px;color:var(--muted)}
+.search-box input{border:0;background:none;outline:none;flex:1;font-size:15px;min-width:0}
+#note-list{overflow-y:auto;flex:1;min-height:0;padding:4px 10px 16px}
+.note-item{width:100%;text-align:left;padding:11px 12px;border-radius:12px;display:block}
+.note-item:hover{background:var(--hover)}
+.note-item.active{background:var(--accent-soft)}
+.note-item .n-title{font-weight:700;font-size:16px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.note-item .n-meta{color:var(--muted);font-size:13px;margin-top:3px;overflow:hidden;
+  text-overflow:ellipsis;white-space:nowrap}
+.note-item .n-meta b{color:var(--text);font-weight:400}
+.pin-mark{color:var(--accent);font-size:12px;margin-right:4px}
+.list-empty{color:var(--muted);text-align:center;padding:44px 20px;font-size:14px;line-height:1.6}
+#new-note-bar{padding:10px 14px calc(10px + env(safe-area-inset-bottom));
+  border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+#note-count{color:var(--muted);font-size:13px}
+#new-note-btn{color:var(--accent);font-size:22px;line-height:1;padding:4px 8px}
+
+#editor-pane{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--bg)}
+#toolbar{display:flex;align-items:center;gap:4px;padding:10px 14px;
+  border-bottom:1px solid var(--border);flex-wrap:wrap}
+#toolbar .spacer{flex:1}
+.tool-btn{padding:6px 10px;border-radius:8px;font-size:14px;color:var(--muted)}
+.tool-btn:hover{background:var(--hover);color:var(--text)}
+.tool-btn.on{color:var(--accent);background:var(--accent-soft)}
+#save-status{color:var(--muted);font-size:13px;padding:0 6px;white-space:nowrap}
+#move-select{border:1px solid var(--border);background:var(--bg);border-radius:8px;
+  padding:5px 6px;font-size:13px;max-width:130px}
+#sync-banner{background:var(--accent-soft);padding:8px 14px;font-size:14px;
+  display:flex;gap:10px;align-items:center}
+#sync-banner button{color:var(--accent);font-weight:600}
+#editor-scroll{flex:1;overflow-y:auto;min-height:0}
+#editor-inner{max-width:860px;margin:0 auto;padding:26px 34px 80px}
+#note-title{width:100%;border:0;outline:none;background:none;font-size:30px;
+  font-weight:700;padding:0 0 4px}
+#note-date{color:var(--muted);font-size:13px;text-align:center;margin:6px 0 18px}
+#edit-area{display:grid;grid-template-columns:1fr;gap:22px}
+#edit-area.split{grid-template-columns:1fr 1fr}
+#note-body{width:100%;min-height:52dvh;border:0;outline:none;background:none;resize:none;
+  font-size:16px;line-height:1.75;font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+#preview{font-size:16px;line-height:1.75;min-width:0;overflow-wrap:break-word}
+#preview h1{font-size:27px} #preview h2{font-size:22px} #preview h3{font-size:18px}
+#preview h1,#preview h2,#preview h3{line-height:1.35;margin:1.1em 0 .5em}
+#preview p{margin:.6em 0}
+#preview a{color:var(--accent)}
+#preview blockquote{border-left:3px solid var(--accent);margin:.8em 0;padding:.1em 0 .1em 14px;color:var(--muted)}
+#preview code{background:var(--hover);border-radius:5px;padding:1px 5px;font-size:.92em;
+  font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+#preview pre{background:var(--sidebar);border:1px solid var(--border);border-radius:12px;
+  padding:14px 16px;overflow-x:auto}
+#preview pre code{background:none;padding:0}
+#preview table{border-collapse:collapse;margin:.8em 0;display:block;overflow-x:auto}
+#preview th,#preview td{border:1px solid var(--border);padding:6px 12px;text-align:left}
+#preview img{max-width:100%;border-radius:10px}
+#preview ul{padding-left:1.4em} #preview li{margin:.25em 0}
+#preview li.task{list-style:none;margin-left:-1.4em}
+#preview hr{border:0;border-top:1px solid var(--border);margin:1.4em 0}
+#preview .math-display{overflow-x:auto;padding:.4em 0;text-align:center}
+#editor-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:var(--muted);gap:10px;padding:30px;text-align:center}
+#editor-empty .big{font-size:19px;color:var(--text);font-weight:600}
+#back-btn{display:none}
+
+#modal-back{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;
+  align-items:center;justify-content:center;padding:20px;z-index:50}
+.modal{background:var(--card);border-radius:18px;box-shadow:var(--shadow);
+  width:min(360px,100%);padding:24px}
+.modal h2{font-size:18px;margin:0 0 8px}
+.modal p{color:var(--muted);font-size:14px;line-height:1.55;margin:0 0 16px}
+.modal input{width:100%;padding:11px 13px;margin-bottom:12px;border:1px solid var(--border);
+  border-radius:11px;background:var(--bg);outline:none;font-size:16px}
+.modal input:focus{border-color:var(--accent)}
+.modal-btns{display:flex;gap:10px;justify-content:flex-end;margin-top:6px}
+.modal-btns button{padding:9px 18px;border-radius:10px;font-weight:600}
+.btn-ghost{background:var(--hover)}
+.btn-accent{background:var(--accent);color:#1d1d1f}
+.btn-danger{background:var(--danger);color:#fff}
+.modal .auth-error{margin:0 0 10px}
+
+@media (max-width:1020px){ #app{grid-template-columns:210px 280px 1fr} }
+@media (max-width:820px){
+  #app{grid-template-columns:1fr}
+  #sidebar,#list-pane,#editor-pane{display:none;border-right:0}
+  body[data-pane="folders"] #sidebar{display:flex}
+  body[data-pane="list"] #list-pane{display:flex}
+  body[data-pane="editor"] #editor-pane{display:flex}
+  #back-btn{display:inline-block;color:var(--accent);font-weight:600}
+  #editor-inner{padding:20px 20px 70px}
+  #edit-area.split{grid-template-columns:1fr}
+  #note-body{min-height:44dvh}
+}
+</style>
+</head>
+<body data-pane="list">
+
+<div id="auth" class="hidden">
+  <div class="auth-card">
+    <div class="auth-icon">
+      <svg viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" fill="#fff"/>
+      <rect width="64" height="20" fill="#ffd60a"/>
+      <g stroke="#c7c7cc" stroke-width="3" stroke-linecap="round">
+      <line x1="12" y1="32" x2="52" y2="32"/><line x1="12" y1="42" x2="52" y2="42"/>
+      <line x1="12" y1="52" x2="38" y2="52"/></g></svg>
+    </div>
+    <h1 id="auth-title">备忘录</h1>
+    <p id="auth-desc">输入密码继续</p>
+    <div id="setup-fields" class="hidden">
+      <input id="setup-code" type="text" placeholder="设置码（首次设置时需要）" autocomplete="off">
+    </div>
+    <input id="auth-password" type="password" placeholder="密码" autocomplete="current-password">
+    <div id="setup-confirm" class="hidden">
+      <input id="auth-password2" type="password" placeholder="再输入一次新密码" autocomplete="new-password">
+    </div>
+    <button id="auth-btn" class="btn-primary">解锁</button>
+    <p id="auth-error" class="auth-error"></p>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+  <aside id="sidebar">
+    <div class="side-title">iCloud</div>
+    <div id="notebook-list"></div>
+    <div class="side-foot">
+      <button id="new-notebook-btn"><span>＋</span>新建记事本</button>
+      <button id="change-pass-btn" class="small">修改密码</button>
+      <button id="logout-btn" class="small">锁定 / 退出</button>
+    </div>
+  </aside>
+
+  <section id="list-pane">
+    <div id="list-head">
+      <button id="back-folders" class="tool-btn" style="padding-left:0;color:var(--accent);font-weight:600">‹ 记事本</button>
+      <h1 id="list-title">备忘录</h1>
+      <div class="search-box">
+        <span>⌕</span>
+        <input id="search" type="search" placeholder="搜索">
+      </div>
+    </div>
+    <div id="note-list"></div>
+    <div id="new-note-bar">
+      <span id="note-count"></span>
+      <button id="new-note-btn" title="新建备忘录">🖊</button>
+    </div>
+  </section>
+
+  <main id="editor-pane">
+    <div id="toolbar">
+      <button id="back-btn">‹ 返回</button>
+      <button class="tool-btn fmt" data-fmt="bold" title="粗体"><b>B</b></button>
+      <button class="tool-btn fmt" data-fmt="italic" title="斜体"><i>I</i></button>
+      <button class="tool-btn fmt" data-fmt="h2" title="标题">H</button>
+      <button class="tool-btn fmt" data-fmt="check" title="清单">☑</button>
+      <button class="tool-btn fmt" data-fmt="code" title="代码">&lt;/&gt;</button>
+      <button class="tool-btn fmt" data-fmt="math" title="公式">∑</button>
+      <button class="tool-btn fmt" data-fmt="table" title="表格">▦</button>
+      <span class="spacer"></span>
+      <span id="save-status"></span>
+      <button class="tool-btn mode-btn" data-mode="edit">编辑</button>
+      <button class="tool-btn mode-btn" data-mode="split">分栏</button>
+      <button class="tool-btn mode-btn" data-mode="preview">预览</button>
+      <button id="pin-btn" class="tool-btn" title="置顶">📌</button>
+      <select id="move-select" title="移动到记事本"></select>
+      <button id="export-btn" class="tool-btn" title="导出 Markdown">⬇</button>
+      <button id="restore-btn" class="tool-btn hidden" title="恢复这篇备忘录">↩ 恢复</button>
+      <button id="delete-btn" class="tool-btn" title="删除">🗑</button>
+    </div>
+    <div id="sync-banner" class="hidden">
+      <span>其他设备上有更新。</span>
+      <button id="sync-refresh">立即同步</button>
+    </div>
+    <div id="editor-empty" class="hidden">
+      <div class="big">没有选中的备忘录</div>
+      <div>从左侧选一篇，或者新建一篇开始写。<br>支持 Markdown 与 LaTeX 公式。</div>
+    </div>
+    <div id="editor-scroll">
+      <div id="editor-inner">
+        <input id="note-title" type="text" placeholder="标题">
+        <div id="note-date"></div>
+        <div id="edit-area">
+          <textarea id="note-body" placeholder="开始写吧…&#10;&#10;Markdown：**粗体**、# 标题、- [ ] 清单&#10;LaTeX：$E=mc^2$ 或 $$ 独立公式 $$"></textarea>
+          <div id="preview"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="modal-back" class="hidden"><div class="modal" id="modal-box"></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script>
+"use strict";
+var state = { rev: 0, notebooks: [], notes: [] };
+var view = "all"; // all | trash | notebookId
+var selectedId = null;
+var mode = window.innerWidth > 820 ? "split" : "edit";
+var dirty = false, saving = false, saveTimer = null, lastInputAt = 0;
+var needsSetup = false;
+
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]; }); }
+function api(path, opts){
+  opts = opts || {};
+  return fetch(path, {
+    method: opts.method || "GET",
+    headers: { "Content-Type": "application/json" },
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  }).then(function(res){
+    return res.json().catch(function(){ return {}; }).then(function(data){
+      if (!res.ok) throw new Error(data.error || ("请求失败 " + res.status));
+      return data;
+    });
+  });
+}
+function fmtDate(iso){
+  var d = new Date(iso), now = new Date();
+  function pad(n){ return (n < 10 ? "0" : "") + n; }
+  var time = pad(d.getHours()) + ":" + pad(d.getMinutes());
+  if (d.toDateString() === now.toDateString()) return time;
+  var y = new Date(now); y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return "昨天 " + time;
+  if (d.getFullYear() === now.getFullYear())
+    return (d.getMonth() + 1) + "月" + d.getDate() + "日 " + time;
+  return d.getFullYear() + "年" + (d.getMonth() + 1) + "月" + d.getDate() + "日";
+}
+function noteTitle(n){
+  if (n.title && n.title.trim()) return n.title.trim();
+  var lines = (n.body || "").split("\\n");
+  for (var i = 0; i < lines.length; i++){
+    var t = lines[i].replace(/^#+\\s*/, "").trim();
+    if (t) return t;
+  }
+  return "新建备忘录";
+}
+function notePreview(n){
+  var lines = (n.body || "").split("\\n"), out = [];
+  for (var i = 0; i < lines.length; i++){
+    var t = lines[i].replace(/[#>*\\x60\\-]/g, "").trim();
+    if (t) out.push(t);
+    if (out.length >= 2) break;
+  }
+  var s = out.join(" ");
+  if (n.title && s.indexOf(n.title.trim()) === 0) s = s.slice(n.title.trim().length).trim();
+  return s || "无附加文本";
+}
+function visibleNotes(){
+  var q = $("search").value.trim().toLowerCase();
+  var list = state.notes.filter(function(n){
+    if (view === "trash") { if (!n.deletedAt) return false; }
+    else {
+      if (n.deletedAt) return false;
+      if (view !== "all" && n.notebookId !== view) return false;
+    }
+    if (q && (noteTitle(n) + " " + (n.body || "")).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
+  list.sort(function(a, b){
+    if (!!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
+    return new Date(b.updatedAt) - new Date(a.updatedAt);
+  });
+  return list;
+}
+function currentNote(){
+  for (var i = 0; i < state.notes.length; i++)
+    if (state.notes[i].id === selectedId) return state.notes[i];
+  return null;
+}
+function setPane(p){ document.body.setAttribute("data-pane", p); }
+function setSaveStatus(t){ $("save-status").textContent = t; }
+
+var folderSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+function renderSidebar(){
+  var counts = { all: 0, trash: 0 };
+  state.notebooks.forEach(function(nb){ counts[nb.id] = 0; });
+  state.notes.forEach(function(n){
+    if (n.deletedAt) counts.trash++;
+    else { counts.all++; if (counts[n.notebookId] != null) counts[n.notebookId]++; }
+  });
+  var html = "";
+  html += nbItem("all", "全部备忘录", counts.all, false);
+  state.notebooks.forEach(function(nb){
+    html += nbItem(nb.id, nb.name, counts[nb.id] || 0, true);
+  });
+  html += nbItem("trash", "最近删除", counts.trash, false);
+  $("notebook-list").innerHTML = html;
+  var items = $("notebook-list").querySelectorAll(".nb-item");
+  items.forEach(function(el){
+    el.addEventListener("click", function(e){
+      if (e.target.closest(".nb-actions")) return;
+      view = el.getAttribute("data-view");
+      selectedId = null;
+      renderAll();
+      setPane("list");
+    });
+  });
+  $("notebook-list").querySelectorAll("[data-act]").forEach(function(btn){
+    btn.addEventListener("click", function(e){
+      e.stopPropagation();
+      var id = btn.getAttribute("data-id"), act = btn.getAttribute("data-act");
+      var nb = state.notebooks.find(function(x){ return x.id === id; });
+      if (!nb) return;
+      if (act === "rename") renameNotebook(nb);
+      if (act === "delete") deleteNotebook(nb);
+    });
+  });
+  var sel = $("move-select"), cur = currentNote();
+  sel.innerHTML = state.notebooks.map(function(nb){
+    return '<option value="' + esc(nb.id) + '">' + esc(nb.name) + "</option>";
+  }).join("");
+  if (cur) sel.value = cur.notebookId;
+}
+function nbItem(id, name, count, editable){
+  var actions = "";
+  if (editable) {
+    actions = '<span class="nb-actions">' +
+      '<button class="icon-btn" data-act="rename" data-id="' + esc(id) + '" title="重命名">✎</button>' +
+      (id !== "default"
+        ? '<button class="icon-btn" data-act="delete" data-id="' + esc(id) + '" title="删除记事本">✕</button>'
+        : "") +
+      "</span>";
+  }
+  return '<button class="nb-item' + (view === id ? " active" : "") + '" data-view="' + esc(id) + '">' +
+    '<span class="nb-icon">' + folderSvg + "</span>" +
+    '<span class="nb-name">' + esc(name) + "</span>" + actions +
+    '<span class="nb-count">' + count + "</span></button>";
+}
+function renderList(){
+  var title = "全部备忘录";
+  if (view === "trash") title = "最近删除";
+  else if (view !== "all") {
+    var nb = state.notebooks.find(function(x){ return x.id === view; });
+    title = nb ? nb.name : "备忘录";
+  }
+  $("list-title").textContent = title;
+  var list = visibleNotes();
+  $("note-count").textContent = list.length + " 篇备忘录";
+  if (!list.length) {
+    $("note-list").innerHTML = '<div class="list-empty">' +
+      (view === "trash" ? "最近删除里没有备忘录" : "这里还没有备忘录<br>点右下角新建一篇") + "</div>";
+    return;
+  }
+  $("note-list").innerHTML = list.map(function(n){
+    return '<button class="note-item' + (n.id === selectedId ? " active" : "") +
+      '" data-id="' + esc(n.id) + '">' +
+      '<div class="n-title">' + (n.pinned ? '<span class="pin-mark">📌</span>' : "") +
+      esc(noteTitle(n)) + "</div>" +
+      '<div class="n-meta"><b>' + esc(fmtDate(n.updatedAt)) + "</b>　" +
+      esc(notePreview(n)) + "</div></button>";
+  }).join("");
+  $("note-list").querySelectorAll(".note-item").forEach(function(el){
+    el.addEventListener("click", function(){ selectNote(el.getAttribute("data-id")); });
+  });
+}
+function renderEditor(){
+  var n = currentNote();
+  document.querySelectorAll(".mode-btn").forEach(function(b){
+    b.classList.toggle("on", b.getAttribute("data-mode") === mode);
+  });
+  if (!n) {
+    $("editor-empty").classList.remove("hidden");
+    $("editor-scroll").classList.add("hidden");
+    $("pin-btn").classList.remove("on");
+    return;
+  }
+  $("editor-empty").classList.add("hidden");
+  $("editor-scroll").classList.remove("hidden");
+  if (document.activeElement !== $("note-title")) $("note-title").value = n.title || "";
+  if (document.activeElement !== $("note-body")) $("note-body").value = n.body || "";
+  var readOnly = !!n.deletedAt;
+  $("note-title").readOnly = readOnly;
+  $("note-body").readOnly = readOnly;
+  $("note-date").textContent = fmtDate(n.updatedAt) +
+    (readOnly ? " · 已删除，可在最近删除中恢复" : "");
+  $("pin-btn").classList.toggle("on", !!n.pinned);
+  $("restore-btn").classList.toggle("hidden", !readOnly);
+  $("delete-btn").title = readOnly ? "彻底删除" : "移到最近删除";
+  var area = $("edit-area");
+  area.className = mode === "split" ? "split" : "";
+  $("note-body").classList.toggle("hidden", mode === "preview");
+  $("preview").classList.toggle("hidden", mode === "edit");
+  if (mode !== "edit") renderPreview();
+  renderSidebarMoveOnly();
+}
+function renderSidebarMoveOnly(){
+  var cur = currentNote();
+  if (cur) $("move-select").value = cur.notebookId;
+}
+function renderAll(){ renderSidebar(); renderList(); renderEditor(); }
+
+function renderPreview(){
+  var src = $("note-body").value || "";
+  var maths = [];
+  function stash(tex, display){
+    maths.push({ tex: tex, display: display });
+    return "@@MATH" + (maths.length - 1) + "@@";
+  }
+  src = src.replace(/\\$\\$([\\s\\S]+?)\\$\\$/g, function(m, tex){ return "\\n\\n" + stash(tex, true) + "\\n\\n"; });
+  src = src.replace(/\\\\\\[([\\s\\S]+?)\\\\\\]/g, function(m, tex){ return "\\n\\n" + stash(tex, true) + "\\n\\n"; });
+  src = src.replace(/\\\\\\((.+?)\\\\\\)/g, function(m, tex){ return stash(tex, false); });
+  src = src.replace(/\\$([^\\s$][^$\\n]*?[^\\s$]|[^\\s$])\\$/g, function(m, tex){ return stash(tex, false); });
+  var html;
+  if (window.marked) {
+    marked.setOptions({ breaks: true, gfm: true });
+    html = marked.parse(src);
+  } else {
+    html = "<p>" + esc(src).replace(/\\n/g, "<br>") + "</p>";
+  }
+  if (window.DOMPurify) html = DOMPurify.sanitize(html);
+  html = html.replace(/<li><input([^>]*type="checkbox"[^>]*)>/g, '<li class="task"><input$1 disabled>');
+  html = html.replace(/@@MATH(\\d+)@@/g, function(m, i){
+    var item = maths[Number(i)];
+    if (!item) return m;
+    if (window.katex) {
+      try {
+        var rendered = katex.renderToString(item.tex, {
+          displayMode: item.display, throwOnError: false, strict: false
+        });
+        return item.display ? '<div class="math-display">' + rendered + "</div>" : rendered;
+      } catch (e) { /* fall through */ }
+    }
+    return "<code>" + esc(item.tex) + "</code>";
+  });
+  $("preview").innerHTML = html ||
+    '<p style="color:var(--muted)">预览会显示在这里。写点 Markdown 或公式试试：$E=mc^2$</p>';
+  $("preview").querySelectorAll("a").forEach(function(a){
+    a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
+  });
+}
+
+function markDirty(){
+  dirty = true; lastInputAt = Date.now();
+  setSaveStatus("编辑中…");
+  if (mode !== "edit") renderPreview();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveCurrent, 700);
+}
+function saveCurrent(){
+  var n = currentNote();
+  if (!n || !dirty || saving) return Promise.resolve();
+  saving = true;
+  var payload = { title: $("note-title").value, body: $("note-body").value };
+  setSaveStatus("保存中…");
+  return api("/api/notes/" + encodeURIComponent(n.id), { method: "PATCH", body: payload })
+    .then(function(data){
+      state.rev = data.rev;
+      var idx = state.notes.findIndex(function(x){ return x.id === n.id; });
+      var stillTyping = $("note-title").value !== payload.title ||
+        $("note-body").value !== payload.body;
+      if (idx >= 0) {
+        var keepTitle = $("note-title").value, keepBody = $("note-body").value;
+        state.notes[idx] = data.note;
+        if (stillTyping) { state.notes[idx].title = keepTitle; state.notes[idx].body = keepBody; }
+      }
+      dirty = stillTyping;
+      saving = false;
+      setSaveStatus(dirty ? "编辑中…" : "已保存 · " + fmtDate(new Date().toISOString()));
+      renderList(); renderSidebar();
+      if (dirty) { clearTimeout(saveTimer); saveTimer = setTimeout(saveCurrent, 700); }
+    })
+    .catch(function(e){
+      saving = false;
+      setSaveStatus("保存失败，稍后重试");
+      clearTimeout(saveTimer); saveTimer = setTimeout(saveCurrent, 4000);
+    });
+}
+function flushSave(){ clearTimeout(saveTimer); return saveCurrent(); }
+
+function selectNote(id){
+  var prev = currentNote();
+  flushSave().then(function(){
+    if (prev && prev.id !== id && !prev.deletedAt &&
+        !(prev.title || "").trim() && !(prev.body || "").trim()) {
+      api("/api/notes/" + encodeURIComponent(prev.id), { method: "DELETE" })
+        .then(function(data){
+          state.rev = data.rev;
+          state.notes = state.notes.filter(function(x){ return x.id !== prev.id; });
+          renderAll();
+        }).catch(function(){});
+    }
+  });
+  selectedId = id;
+  dirty = false;
+  setSaveStatus("");
+  renderAll();
+  setPane("editor");
+}
+function newNote(){
+  var notebookId = (view !== "all" && view !== "trash") ? view : "default";
+  flushSave().then(function(){
+    return api("/api/notes", { method: "POST", body: { notebookId: notebookId } });
+  }).then(function(data){
+    state.rev = data.rev;
+    state.notes.push(data.note);
+    if (view === "trash") view = "all";
+    selectedId = data.note.id;
+    renderAll();
+    setPane("editor");
+    setTimeout(function(){ $("note-title").focus(); }, 50);
+  }).catch(function(e){ showModal("新建失败", e.message); });
+}
+
+function showModal(title, text, opts){
+  opts = opts || {};
+  var box = $("modal-box");
+  var fields = (opts.fields || []).map(function(f, i){
+    return '<input id="modal-f' + i + '" type="' + (f.type || "text") +
+      '" placeholder="' + esc(f.placeholder || "") + '" value="' + esc(f.value || "") + '">';
+  }).join("");
+  box.innerHTML = "<h2>" + esc(title) + "</h2>" +
+    (text ? "<p>" + esc(text) + "</p>" : "") + fields +
+    '<p class="auth-error" id="modal-error"></p>' +
+    '<div class="modal-btns"><button class="btn-ghost" id="modal-cancel">取消</button>' +
+    '<button class="' + (opts.danger ? "btn-danger" : "btn-accent") + '" id="modal-ok">' +
+    esc(opts.okText || "确定") + "</button></div>";
+  $("modal-back").classList.remove("hidden");
+  var first = box.querySelector("input");
+  if (first) setTimeout(function(){ first.focus(); first.select(); }, 50);
+  function close(){ $("modal-back").classList.add("hidden"); }
+  $("modal-cancel").onclick = close;
+  $("modal-back").onclick = function(e){ if (e.target === $("modal-back")) close(); };
+  function submit(){
+    var values = (opts.fields || []).map(function(f, i){ return $("modal-f" + i).value; });
+    var result = opts.onOk ? opts.onOk(values) : null;
+    if (result && result.then) {
+      result.then(close).catch(function(e){ $("modal-error").textContent = e.message; });
+    } else if (result !== false) close();
+  }
+  $("modal-ok").onclick = submit;
+  box.querySelectorAll("input").forEach(function(inp){
+    inp.addEventListener("keydown", function(e){ if (e.key === "Enter") submit(); });
+  });
+}
+function newNotebook(){
+  showModal("新建记事本", "", {
+    fields: [{ placeholder: "记事本名称" }], okText: "创建",
+    onOk: function(values){
+      var name = values[0].trim();
+      if (!name) throw new Error("名称不能为空");
+      return api("/api/notebooks", { method: "POST", body: { name: name } })
+        .then(function(data){
+          state.rev = data.rev;
+          state.notebooks.push(data.notebook);
+          view = data.notebook.id; selectedId = null;
+          renderAll(); setPane("list");
+        });
+    }
+  });
+}
+function renameNotebook(nb){
+  showModal("重命名记事本", "", {
+    fields: [{ placeholder: "记事本名称", value: nb.name }], okText: "保存",
+    onOk: function(values){
+      var name = values[0].trim();
+      if (!name) throw new Error("名称不能为空");
+      return api("/api/notebooks/" + encodeURIComponent(nb.id),
+        { method: "PATCH", body: { name: name } })
+        .then(function(data){
+          state.rev = data.rev;
+          var i = state.notebooks.findIndex(function(x){ return x.id === nb.id; });
+          if (i >= 0) state.notebooks[i] = data.notebook;
+          renderAll();
+        });
+    }
+  });
+}
+function deleteNotebook(nb){
+  showModal("删除记事本", "「" + nb.name + "」会被删除，里面的备忘录会移到默认记事本，不会丢失。", {
+    okText: "删除", danger: true,
+    onOk: function(){
+      return api("/api/notebooks/" + encodeURIComponent(nb.id), { method: "DELETE" })
+        .then(function(data){
+          state.rev = data.rev;
+          state.notebooks = state.notebooks.filter(function(x){ return x.id !== nb.id; });
+          state.notes.forEach(function(n){ if (n.notebookId === nb.id) n.notebookId = "default"; });
+          if (view === nb.id) view = "all";
+          renderAll();
+        });
+    }
+  });
+}
+
+function insertFormat(kind){
+  var ta = $("note-body");
+  var start = ta.selectionStart, end = ta.selectionEnd;
+  var sel = ta.value.slice(start, end);
+  var before = "", after = "", text = sel, cursor = null;
+  if (kind === "bold") { before = "**"; after = "**"; text = sel || "粗体"; }
+  else if (kind === "italic") { before = "*"; after = "*"; text = sel || "斜体"; }
+  else if (kind === "h2") { before = "\\n## "; text = sel || "标题"; after = "\\n"; }
+  else if (kind === "check") { before = "\\n- [ ] "; text = sel || "待办事项"; after = "\\n"; }
+  else if (kind === "code") { before = "\\n\\x60\\x60\\x60\\n"; text = sel || "code"; after = "\\n\\x60\\x60\\x60\\n"; }
+  else if (kind === "math") { before = "$"; text = sel || "E = mc^2"; after = "$"; }
+  else if (kind === "table") {
+    before = "\\n| 列一 | 列二 |\\n| --- | --- |\\n| ";
+    text = sel || "内容"; after = " | 内容 |\\n";
+  }
+  ta.value = ta.value.slice(0, start) + before + text + after + ta.value.slice(end);
+  cursor = start + before.length + text.length;
+  ta.focus(); ta.setSelectionRange(cursor, cursor);
+  var n = currentNote(); if (n) n.body = ta.value;
+  markDirty();
+}
+
+function applyState(newState, keepSelection){
+  state = newState;
+  if (!keepSelection || !currentNote()) {
+    var list = visibleNotes();
+    selectedId = list.length ? list[0].id : null;
+  }
+  dirty = false;
+  $("sync-banner").classList.add("hidden");
+  renderAll();
+}
+function pollSync(){
+  if ($("app").classList.contains("hidden")) return;
+  api("/api/state").then(function(data){
+    if (data.state.rev === state.rev) return;
+    var idle = !dirty && !saving && Date.now() - lastInputAt > 3000;
+    if (idle) applyState(data.state, true);
+    else $("sync-banner").classList.remove("hidden");
+  }).catch(function(){});
+}
+
+function enterApp(newState){
+  $("auth").classList.add("hidden");
+  $("app").classList.remove("hidden");
+  view = "all"; selectedId = null;
+  applyState(newState, false);
+  setPane(window.innerWidth > 820 ? "list" : "list");
+  setSaveStatus("已同步");
+}
+function showAuth(){
+  $("app").classList.add("hidden");
+  $("auth").classList.remove("hidden");
+  $("setup-fields").classList.toggle("hidden", !needsSetup);
+  $("setup-confirm").classList.toggle("hidden", !needsSetup);
+  $("auth-title").textContent = needsSetup ? "设置访问密码" : "备忘录";
+  $("auth-desc").textContent = needsSetup
+    ? "第一次访问：输入设置码，并为这个备忘录设置一个访问密码（至少 8 位）。以后在任何设备打开，都用这个密码解锁。"
+    : "输入密码继续";
+  $("auth-btn").textContent = needsSetup ? "设置并进入" : "解锁";
+  $("auth-password").placeholder = needsSetup ? "新密码（至少 8 位）" : "密码";
+  setTimeout(function(){
+    (needsSetup ? $("setup-code") : $("auth-password")).focus();
+  }, 50);
+}
+function submitAuth(){
+  $("auth-error").textContent = "";
+  var password = $("auth-password").value;
+  var req;
+  if (needsSetup) {
+    if (password.length < 8) { $("auth-error").textContent = "密码至少 8 位"; return; }
+    if (password !== $("auth-password2").value) {
+      $("auth-error").textContent = "两次输入的密码不一样"; return;
+    }
+    req = api("/api/setup", { method: "POST",
+      body: { setupCode: $("setup-code").value.trim(), password: password } });
+  } else {
+    req = api("/api/login", { method: "POST", body: { password: password } });
+  }
+  $("auth-btn").disabled = true;
+  req.then(function(data){
+    $("auth-password").value = ""; $("auth-password2").value = "";
+    enterApp(data.state);
+  }).catch(function(e){
+    $("auth-error").textContent = e.message;
+  }).then(function(){ $("auth-btn").disabled = false; });
+}
+
+$("auth-btn").addEventListener("click", submitAuth);
+["auth-password", "auth-password2", "setup-code"].forEach(function(id){
+  $(id).addEventListener("keydown", function(e){ if (e.key === "Enter") submitAuth(); });
+});
+$("new-notebook-btn").addEventListener("click", newNotebook);
+$("new-note-btn").addEventListener("click", newNote);
+$("search").addEventListener("input", renderList);
+$("back-folders").addEventListener("click", function(){ setPane("folders"); });
+$("back-btn").addEventListener("click", function(){ flushSave(); setPane("list"); });
+$("note-title").addEventListener("input", function(){
+  var n = currentNote(); if (n) n.title = $("note-title").value;
+  markDirty(); renderList();
+});
+$("note-body").addEventListener("input", function(){
+  var n = currentNote(); if (n) n.body = $("note-body").value;
+  markDirty();
+});
+$("note-body").addEventListener("keydown", function(e){
+  if (e.key === "Tab") {
+    e.preventDefault();
+    var ta = e.target, s = ta.selectionStart;
+    ta.value = ta.value.slice(0, s) + "  " + ta.value.slice(ta.selectionEnd);
+    ta.setSelectionRange(s + 2, s + 2);
+    ta.dispatchEvent(new Event("input"));
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault(); flushSave();
+  }
+});
+document.querySelectorAll(".mode-btn").forEach(function(b){
+  b.addEventListener("click", function(){ mode = b.getAttribute("data-mode"); renderEditor(); });
+});
+document.querySelectorAll(".fmt").forEach(function(b){
+  b.addEventListener("click", function(){ insertFormat(b.getAttribute("data-fmt")); });
+});
+$("pin-btn").addEventListener("click", function(){
+  var n = currentNote(); if (!n) return;
+  api("/api/notes/" + encodeURIComponent(n.id),
+    { method: "PATCH", body: { pinned: !n.pinned } })
+    .then(function(data){
+      state.rev = data.rev;
+      var i = state.notes.findIndex(function(x){ return x.id === n.id; });
+      if (i >= 0) state.notes[i].pinned = data.note.pinned;
+      renderAll();
+    }).catch(function(e){ showModal("操作失败", e.message); });
+});
+$("move-select").addEventListener("change", function(){
+  var n = currentNote(); if (!n) return;
+  api("/api/notes/" + encodeURIComponent(n.id),
+    { method: "PATCH", body: { notebookId: $("move-select").value } })
+    .then(function(data){
+      state.rev = data.rev;
+      var i = state.notes.findIndex(function(x){ return x.id === n.id; });
+      if (i >= 0) state.notes[i].notebookId = data.note.notebookId;
+      renderAll();
+    }).catch(function(e){ showModal("移动失败", e.message); });
+});
+$("delete-btn").addEventListener("click", function(){
+  var n = currentNote(); if (!n) return;
+  if (n.deletedAt) {
+    showModal("彻底删除", "这篇备忘录会被永久删除，无法恢复。", {
+      okText: "彻底删除", danger: true,
+      onOk: function(){
+        return api("/api/notes/" + encodeURIComponent(n.id), { method: "DELETE" })
+          .then(function(data){
+            state.rev = data.rev;
+            state.notes = state.notes.filter(function(x){ return x.id !== n.id; });
+            selectedId = null; renderAll(); setPane("list");
+          });
+      }
+    });
+    return;
+  }
+  showModal("删除备忘录", "这篇备忘录会移到「最近删除」，之后可以恢复。", {
+    okText: "删除", danger: true,
+    onOk: function(){
+      return flushSave().then(function(){
+        return api("/api/notes/" + encodeURIComponent(n.id),
+          { method: "PATCH", body: { deleted: true } });
+      }).then(function(data){
+        state.rev = data.rev;
+        var i = state.notes.findIndex(function(x){ return x.id === n.id; });
+        if (i >= 0) state.notes[i] = data.note;
+        selectedId = null; renderAll(); setPane("list");
+      });
+    }
+  });
+});
+$("restore-btn").addEventListener("click", function(){
+  var n = currentNote(); if (!n) return;
+  api("/api/notes/" + encodeURIComponent(n.id),
+    { method: "PATCH", body: { deleted: false } })
+    .then(function(data){
+      state.rev = data.rev;
+      var i = state.notes.findIndex(function(x){ return x.id === n.id; });
+      if (i >= 0) state.notes[i] = data.note;
+      view = data.note.notebookId;
+      renderAll();
+    }).catch(function(e){ showModal("恢复失败", e.message); });
+});
+$("export-btn").addEventListener("click", function(){
+  var n = currentNote(); if (!n) return;
+  var content = "# " + noteTitle(n) + "\\n\\n" + (n.body || "") + "\\n";
+  var blob = new Blob([content], { type: "text/markdown;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = noteTitle(n).replace(/[\\\\/:*?"<>|]/g, "_") + ".md";
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 2000);
+});
+$("sync-refresh").addEventListener("click", function(){
+  flushSave().then(function(){ return api("/api/state"); })
+    .then(function(data){ applyState(data.state, true); setSaveStatus("已同步"); })
+    .catch(function(e){ showModal("同步失败", e.message); });
+});
+$("change-pass-btn").addEventListener("click", function(){
+  showModal("修改密码", "修改后，其他设备上已登录的会话会失效，需要用新密码重新解锁。", {
+    fields: [
+      { placeholder: "当前密码", type: "password" },
+      { placeholder: "新密码（至少 8 位）", type: "password" },
+      { placeholder: "再输入一次新密码", type: "password" }
+    ],
+    okText: "修改",
+    onOk: function(values){
+      if (values[1].length < 8) throw new Error("新密码至少 8 位");
+      if (values[1] !== values[2]) throw new Error("两次输入的新密码不一样");
+      return api("/api/change-password", { method: "POST",
+        body: { current: values[0], next: values[1] } })
+        .then(function(){ setTimeout(function(){ showModal("已修改", "密码已经更新。"); }, 50); });
+    }
+  });
+});
+$("logout-btn").addEventListener("click", function(){
+  flushSave().then(function(){ return api("/api/logout", { method: "POST" }); })
+    .then(function(){ needsSetup = false; showAuth(); })
+    .catch(function(){ needsSetup = false; showAuth(); });
+});
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden) pollSync();
+});
+window.addEventListener("focus", pollSync);
+window.addEventListener("beforeunload", function(){
+  if (dirty) {
+    var n = currentNote();
+    if (n) {
+      fetch("/api/notes/" + encodeURIComponent(n.id), {
+        method: "PATCH", keepalive: true,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: $("note-title").value, body: $("note-body").value })
+      });
+    }
+  }
+});
+setInterval(pollSync, 20000);
+
+api("/api/me").then(function(me){
+  needsSetup = me.needsSetup;
+  if (me.authenticated) {
+    return api("/api/state").then(function(data){ enterApp(data.state); });
+  }
+  showAuth();
+}).catch(function(){
+  needsSetup = false; showAuth();
+  $("auth-error").textContent = "连接服务器失败，请刷新重试";
+});
+</script>
+</body>
+</html>`;
