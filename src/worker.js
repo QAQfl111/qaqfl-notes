@@ -563,6 +563,10 @@ const HTML = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>备忘录</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20180%20180%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22y%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffe14d%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ffc400%22/%3E%3C/linearGradient%3E%3CclipPath%20id%3D%22r%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20rx%3D%2240%22/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path%3D%22url%28%23r%29%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20fill%3D%22%23f7f7f5%22/%3E%3Crect%20width%3D%22180%22%20height%3D%2258%22%20fill%3D%22url%28%23y%29%22/%3E%3Cline%20x1%3D%2210%22%20y1%3D%2250%22%20x2%3D%22170%22%20y2%3D%2250%22%20stroke%3D%22%23fff%22%20stroke-width%3D%223%22%20stroke-dasharray%3D%227%206%22%20stroke-linecap%3D%22round%22/%3E%3Cg%20stroke%3D%22%23b9b9be%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2222%22%20y1%3D%2288%22%20x2%3D%22158%22%20y2%3D%2288%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22118%22%20x2%3D%22158%22%20y2%3D%22118%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22148%22%20x2%3D%22158%22%20y2%3D%22148%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20180%20180%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22y%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffe14d%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23ffc400%22/%3E%3C/linearGradient%3E%3CclipPath%20id%3D%22r%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20rx%3D%2240%22/%3E%3C/clipPath%3E%3C/defs%3E%3Cg%20clip-path%3D%22url%28%23r%29%22%3E%3Crect%20width%3D%22180%22%20height%3D%22180%22%20fill%3D%22%23f7f7f5%22/%3E%3Crect%20width%3D%22180%22%20height%3D%2258%22%20fill%3D%22url%28%23y%29%22/%3E%3Cline%20x1%3D%2210%22%20y1%3D%2250%22%20x2%3D%22170%22%20y2%3D%2250%22%20stroke%3D%22%23fff%22%20stroke-width%3D%223%22%20stroke-dasharray%3D%227%206%22%20stroke-linecap%3D%22round%22/%3E%3Cg%20stroke%3D%22%23b9b9be%22%20stroke-width%3D%222.4%22%20stroke-linecap%3D%22round%22%3E%3Cline%20x1%3D%2222%22%20y1%3D%2288%22%20x2%3D%22158%22%20y2%3D%2288%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22118%22%20x2%3D%22158%22%20y2%3D%22118%22/%3E%3Cline%20x1%3D%2222%22%20y1%3D%22148%22%20x2%3D%22158%22%20y2%3D%22148%22/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="备忘录">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github.min.css">
 <link rel="stylesheet" media="(prefers-color-scheme: dark)" href="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.9.0/build/styles/github-dark-dimmed.min.css">
@@ -965,6 +969,41 @@ body.editing-folders .nb-item .nb-actions{display:flex}
   box-shadow:0 8px 24px rgba(0,0,0,.12);font-size:20px;
   display:flex;align-items:center;justify-content:center}
 body[data-pane="editor"] #mobile-bar{display:none !important}
+/* Liquid Glass interaction (learned from iOS): thumb morphs into clear glass while dragging */
+.modal input[type="range"]{-webkit-appearance:none;appearance:none;width:100%;height:34px;
+  background:transparent;border:0;box-shadow:none;cursor:pointer;--p:50%}
+.modal input[type="range"]::-webkit-slider-runnable-track{height:7px;border-radius:999px;
+  background:linear-gradient(90deg,#f5b301 var(--p),rgba(120,120,128,.28) var(--p));
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.12)}
+.modal input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:38px;height:26px;
+  margin-top:-9.5px;border-radius:999px;background:rgba(255,255,255,.96);
+  border:1px solid rgba(255,255,255,.9);
+  box-shadow:inset 0 1px 0 #fff,0 3px 10px rgba(0,0,0,.2);
+  transition:transform .38s cubic-bezier(.34,1.56,.64,1),background .25s ease,box-shadow .25s ease}
+.modal input[type="range"].dragging::-webkit-slider-thumb{transform:scale(1.55);
+  background:linear-gradient(135deg,rgba(255,255,255,.5),rgba(255,255,255,.08) 50%,rgba(255,255,255,.32));
+  -webkit-backdrop-filter:blur(3px) saturate(200%);backdrop-filter:blur(3px) saturate(200%);
+  border-color:rgba(255,255,255,.95);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -2px 6px rgba(255,255,255,.45),
+    inset 2px 0 6px rgba(255,255,255,.4),inset -2px 0 6px rgba(255,255,255,.4),
+    0 10px 26px rgba(0,0,0,.22)}
+.modal input[type="range"]::-moz-range-track{height:7px;border-radius:999px;background:rgba(120,120,128,.28)}
+.modal input[type="range"]::-moz-range-progress{height:7px;border-radius:999px;background:#f5b301}
+.modal input[type="range"]::-moz-range-thumb{width:38px;height:26px;border-radius:999px;
+  background:rgba(255,255,255,.96);border:1px solid rgba(255,255,255,.9);
+  box-shadow:0 3px 10px rgba(0,0,0,.2);
+  transition:transform .38s cubic-bezier(.34,1.56,.64,1),background .25s ease}
+.modal input[type="range"].dragging::-moz-range-thumb{transform:scale(1.55);
+  background:rgba(255,255,255,.28)}
+button,.tree-note,.nb-item,.trash-card{
+  transition:transform .42s cubic-bezier(.34,1.56,.64,1),background .2s ease,
+    box-shadow .25s ease,color .2s ease}
+button:active{transform:scale(.9)}
+.tool-btn:active,.ctx-item:active{transform:scale(.88)}
+.top-btn:active,.side-foot button:active,.modal-btns button:active,
+.settings-row button:active,.trash-btn:active{transform:scale(.93)}
+#mobile-compose:active,#new-note-btn:active{transform:scale(.86)}
+.tree-note:active,.nb-item:active{transform:scale(.97)}
 </style>
 </head>
 <body data-pane="list">
@@ -974,11 +1013,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
 <div id="auth" class="hidden">
   <div class="auth-card">
     <div class="auth-icon">
-      <svg viewBox="0 0 64 64" width="64" height="64"><rect width="64" height="64" fill="#fff"/>
-      <rect width="64" height="20" fill="#f5b301"/>
-      <g stroke="#c7c7cc" stroke-width="3" stroke-linecap="round">
-      <line x1="12" y1="32" x2="52" y2="32"/><line x1="12" y1="42" x2="52" y2="42"/>
-      <line x1="12" y1="52" x2="38" y2="52"/></g></svg>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="64" height="64"><defs><linearGradient id="y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="1" stop-color="#ffc400"/></linearGradient><clipPath id="r"><rect width="180" height="180" rx="40"/></clipPath></defs><g clip-path="url(#r)"><rect width="180" height="180" fill="#f7f7f5"/><rect width="180" height="58" fill="url(#y)"/><line x1="10" y1="50" x2="170" y2="50" stroke="#fff" stroke-width="3" stroke-dasharray="7 6" stroke-linecap="round"/><g stroke="#b9b9be" stroke-width="2.4" stroke-linecap="round"><line x1="22" y1="88" x2="158" y2="88"/><line x1="22" y1="118" x2="158" y2="118"/><line x1="22" y1="148" x2="158" y2="148"/></g></g></svg>
     </div>
     <h1 id="auth-title">备忘录</h1>
     <p id="auth-desc">输入密码继续</p>
@@ -996,7 +1031,7 @@ body[data-pane="editor"] #mobile-bar{display:none !important}
 
 <div id="app" class="hidden">
   <header id="topbar">
-    <div class="brand"><svg width="30" height="30" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#fff"/><rect width="64" height="20" fill="#f5b301"/><g stroke="#c7c7cc" stroke-width="4" stroke-linecap="round"><line x1="12" y1="34" x2="52" y2="34"/><line x1="12" y1="45" x2="52" y2="45"/><line x1="12" y1="56" x2="38" y2="56"/></g></svg>备忘录<span class="brand-sub">note.qaqfl.xyz</span></div>
+    <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180" width="30" height="30"><defs><linearGradient id="y" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe14d"/><stop offset="1" stop-color="#ffc400"/></linearGradient><clipPath id="r"><rect width="180" height="180" rx="40"/></clipPath></defs><g clip-path="url(#r)"><rect width="180" height="180" fill="#f7f7f5"/><rect width="180" height="58" fill="url(#y)"/><line x1="10" y1="50" x2="170" y2="50" stroke="#fff" stroke-width="3" stroke-dasharray="7 6" stroke-linecap="round"/><g stroke="#b9b9be" stroke-width="2.4" stroke-linecap="round"><line x1="22" y1="88" x2="158" y2="88"/><line x1="22" y1="118" x2="158" y2="118"/><line x1="22" y1="148" x2="158" y2="148"/></g></g></svg>备忘录<span class="brand-sub">note.qaqfl.xyz</span></div>
     <div class="search-box"><span style="display:flex"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg></span><input id="search" type="search" placeholder="搜索备忘录"></div>
     <span class="top-spacer"></span>
     <button id="top-new-note" class="top-btn primary">✎ 新建</button>
@@ -2107,6 +2142,24 @@ function openSettings(){
   refreshPreview();
   ["set-bg-url", "set-bg-opacity", "set-bg-blur", "set-glass"].forEach(function(id){
     $(id).addEventListener("input", refreshPreview);
+  });
+  ["set-bg-opacity", "set-bg-blur", "set-glass"].forEach(function(id){
+    var input = $(id);
+    function paint(){
+      var min = Number(input.min), max = Number(input.max);
+      var pct = (Number(input.value) - min) / (max - min) * 100;
+      input.style.setProperty("--p", pct + "%");
+    }
+    paint();
+    input.addEventListener("input", paint);
+    input.addEventListener("pointerdown", function(){
+      input.classList.add("dragging");
+    });
+    ["pointerup", "pointercancel", "blur"].forEach(function(ev){
+      input.addEventListener(ev, function(){
+        input.classList.remove("dragging");
+      });
+    });
   });
   $("set-bg-upload").onclick = function(){ $("set-bg-file").click(); };
   $("set-bg-file").addEventListener("change", function(){
