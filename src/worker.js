@@ -370,6 +370,11 @@ async function findUserByName(env, name, passRecord) {
   return id ? resolveUser(env, id, passRecord) : null;
 }
 async function sessionUser(env, request, passRecord) {
+  if ((await env.NOTES.get("config:open")) === "1") {
+    const ctx = userCtx("owner", "", passRecord);
+    ctx.openMode = true;
+    return ctx;
+  }
   const sess = await verifySession(env, getCookie(request, "session"), null);
   if (!sess) return null;
   if (sess.userId !== "owner") return null;
@@ -512,6 +517,8 @@ async function handleFetch(request, env) {
     if (!passRecord) return err("还没有设置密码", 409);
     const me = await sessionUser(env, request, passRecord);
     if (!me) return err("请先登录", 401);
+    if (me.openMode && (path.startsWith("/api/webauthn/") || path === "/api/change-password"))
+      return err("密码关闭期间不能修改账号设置", 403);
 
 
     if (path === "/api/webauthn/register/options" && request.method === "POST") {
